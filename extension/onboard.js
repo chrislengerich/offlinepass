@@ -78,7 +78,8 @@ async function rmrf(fsp, path) {
 }
 
 document.getElementById("btn_clone").addEventListener("click", async (e) => {
-  e.target.disabled = true;
+  const btn = e.target;
+  btn.disabled = true;
   try {
     const url = document.getElementById("url").value.trim();
     const pat = document.getElementById("pat").value.trim();
@@ -87,7 +88,7 @@ document.getElementById("btn_clone").addEventListener("click", async (e) => {
       overwriteArmed = true;
       log("A local copy of this repo already exists — re-cloning DISCARDS it, " +
         "including any un-pushed local commits. Click again to overwrite.", true);
-      e.target.textContent = "Overwrite the local copy and clone";
+      btn.textContent = "Overwrite the local copy and clone";
       return;
     }
     log("Cloning the repo…");
@@ -102,7 +103,7 @@ document.getElementById("btn_clone").addEventListener("click", async (e) => {
     }
     await bareClone({ httpUrl: remote, token: pat, onLog: log });
     overwriteArmed = false;
-    e.target.textContent = "Clone the repo";
+    btn.textContent = "Clone the repo";
     // The app page's compatibility: the same storage keys its settings read.
     await chrome.storage.local.set({ url: remote ?? url, token: pat });
     document.getElementById("step1").classList.remove("active");
@@ -116,8 +117,12 @@ document.getElementById("btn_clone").addEventListener("click", async (e) => {
         "fine-grained PAT needs Repository access = THIS repo selected, " +
         "and Permissions → Contents = Read and write."
       : "The clone failed: " + m);
+  } finally {
+    // THE RE-ENABLE LIVES IN THE FINALLY: the warning path's early
+    // return used to skip it — the button stayed disabled and the
+    // 'click again to overwrite' had no way to happen (the measured bug).
+    btn.disabled = false;
   }
-  e.target.disabled = false;
 });
 
 // -- step 2: the key -------------------------------------------------------
