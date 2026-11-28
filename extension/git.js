@@ -191,3 +191,38 @@ export async function bareClone({ httpUrl, token, fs: fsOverride = null, repoDir
     onAuth: () => ({ username: "x", password: token }) });
   onLog("cloned");
 }
+
+/** THE PERSIST PRIMITIVE (the app page's persist, shared): the re-encrypt
+ *  the env → the write → the add → the commit → the push attempt. The
+ *  plaintext NEVER touches the repo (the write carries the sealed
+ *  envelope). The push failure = the local commit stays (the Android
+ *  save's semantics — the next sync merges). Returns {pushed}. */
+export async function persistEnvelope({ env, recipients, fs: fsOverride = null, repoDir = null, httpUrl = null, token = null, onLog = () => {} }) {
+  const git = gitLib();
+  const fsp = fsOverride ?? new (window.LightningFS)("offlinepass-fs");
+  const dir = repoDir ?? REPO_DIR;
+  const { serialize } = await import("./vault.js");
+  const msg = await openpgp.createMessage({
+    binary: new TextEncoder().encode(serialize(env)),
+  });
+  const sealedBytes = await openpgp.encrypt({
+    message: msg, encryptionKeys: recipients, format: "binary",
+  });
+  await fsp.promises.mkdir(`${dir}/state`, { recursive: true });
+  await fsp.promises.writeFile(`${dir}/${VAULT_PATH}`, sealedBytes);
+  await git.add({ fs: fsp, dir, filepath: VAULT_PATH });
+  await git.commit({ fs: fsp, dir,
+    message: `Update 10.gpg (rev ${env.rev})`,
+    author: { name: "offlinepass-extension", email: "offlinepass@ext.local" } });
+  let pushed = false;
+  if (httpUrl && token) {
+    try {
+      await git.push({ fs: fsp, http: httpLib(), httpUrl, token, dir, force: false });
+      pushed = true;
+      onLog(`pushed (rev ${env.rev})`);
+    } catch (e) {
+      onLog(`the push failed — the local commit stays (${e.message})`);
+    }
+  }
+  return { pushed };
+}
