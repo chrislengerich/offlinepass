@@ -4,6 +4,48 @@ const msg = document.getElementById("msg");
 const devBox = document.getElementById("dev");
 const devList = document.getElementById("devlist");
 
+// -- THE MODE (the paste / full toggle; the DEFAULT = paste) --------------
+// Paste = the scan-first flow (the vault section hidden). Full = the
+// vault surface (the entries matched to the tab's site, the touch
+// decrypts on pick — the two-push session). The choice persists in
+// chrome.storage.local and the toolbar's routing follows it (bg.js).
+let mode = "paste";
+// The fill target captured at the window-open (the bg's ?tab=) — the
+// window-opened popup's currentWindow is ITSELF, so the original tab
+// travels only through this param.
+const urlTab = new URLSearchParams(location.search).get("tab");
+const fixedTabId = urlTab != null ? parseInt(urlTab, 10) : null;
+
+function applyMode() {
+  document.getElementById("mode_paste").classList.toggle("on", mode === "paste");
+  document.getElementById("mode_full").classList.toggle("on", mode === "full");
+  const vault = document.getElementById("vault");
+  const scan = document.getElementById("btn_scan");
+  if (mode === "full") {
+    vault.classList.remove("hidden");
+    scan.classList.add("secondary");
+  } else {
+    vault.classList.add("hidden");
+    scan.classList.remove("secondary");
+  }
+}
+
+document.getElementById("mode_paste").addEventListener("click", async () => {
+  mode = "paste";
+  await chrome.storage.local.set({ mode });
+  applyMode();
+});
+document.getElementById("mode_full").addEventListener("click", async () => {
+  mode = "full";
+  await chrome.storage.local.set({ mode });
+  applyMode();
+});
+
+chrome.storage.local.get("mode", (v) => {
+  mode = v.mode === "full" ? "full" : "paste"; // the default = paste
+  applyMode();
+});
+
 function openWindow(page) {
   // Capture the paste target BEFORE opening the scan window — unless the
   // popup itself was opened from the scan window's menu link, which passes

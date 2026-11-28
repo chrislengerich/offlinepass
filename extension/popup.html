@@ -17,14 +17,28 @@
     button.secondary { background: #3a3f4a; }
     a { color: #7fa7ff; font-size: 0.75rem; }
     #msg { font-size: 0.75rem; color: #ffd75e; min-height: 1em; }
+    /* THE MODE BAR: the paste/full toggle — the two segments, the active
+       one highlighted. The DEFAULT = paste (the toolbar click opens the
+       scan window); full = the vault surface (the entries matched to
+       the tab's site, the touch decrypts on pick). */
+    #modebar { display: flex; gap: 4px; margin-bottom: 10px; }
+    .modebtn { flex: 1; margin: 0; padding: 5px 4px; font-size: 0.72rem;
+               background: #3a3f4a; color: #bbb; }
+    .modebtn.on { background: #2c62d1; color: #fff; }
+    .sechead { font-size: 0.8rem; color: #9fc2ff; margin-bottom: 6px; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
   <h1>linuxpass</h1>
+  <div id="modebar">
+    <button id="mode_paste" class="modebtn" title="Default: the toolbar click opens the paste scanner (the phone's QR).">Paste mode</button>
+    <button id="mode_full" class="modebtn" title="Full mode: the vault fills the current tab — the entries matched to the site, the touch decrypts on pick.">Full mode</button>
+  </div>
   <div id="dev" class="dev none">No security key paired yet.</div>
   <div id="devlist"></div>
   <div id="vault" class="hidden">
-    <div class="dev" style="color:#9fc2ff">The vault (touch = decrypt):</div>
+    <div id="vault_head" class="sechead">The vault (touch = decrypt):</div>
     <div id="vaultlist"></div>
   </div>
   <button id="btn_scan">Scan a paste (auto-fill)</button>
