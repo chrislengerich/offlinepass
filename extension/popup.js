@@ -70,9 +70,12 @@ const vaultList = document.getElementById("vaultlist");
 
 /** The active tab's fill: the fill.js injected + the message — the
  *  same contract the scan window's fill uses. */
-async function fillTab(password, username) {
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const tabId = tabs && tabs[0] && tabs[0].id;
+async function fillTab(password, username, tabIdOverride = null) {
+  let tabId = tabIdOverride;
+  if (tabId == null) {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    tabId = tabs && tabs[0] && tabs[0].id;
+  }
   if (tabId == null) throw new Error("no active tab");
   await chrome.scripting.executeScript({ target: { tabId }, files: ["fill.js"] });
   const res = await chrome.tabs.sendMessage(tabId,
@@ -80,6 +83,9 @@ async function fillTab(password, username) {
   if (!res || !res.ok) throw new Error(res && res.error || "the fill failed");
   return res;
 }
+// THE MODULE SEAM: the full-mode session (popupfull.js) reuses the fill
+// handoff — the inject + the offlinepass-fill message.
+window.__lpFillTab = fillTab;
 
 async function renderVaultStubs() {
   const { stubs } = await chrome.storage.local.get("stubs");

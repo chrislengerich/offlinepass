@@ -1,0 +1,190 @@
+/**
+ * popupfull.js — THE FULL-MODE SESSION (the module half of the popup;
+ * the classic popup.js keeps the mode bar and the paste flow). The
+ * two-push contract:
+ *
+ *   PUSH 1 (the sheet): decrypt the sealed manifest ONCE per popup —
+ *   filter for the captured tab's site in memory (LpMatch) — the
+ *   matched entries listed first.
+ *   PUSH 2 (the pick): decrypt THAT entry's secret blob — fill the tab
+ *   via fill.js — the secrets never retained by this module.
+ *
+ * The setup gate: no sealed store + no repo config = the banner to the
+ * app page (the repo/keys setup flow). The first successful sync seals
+ * the store (the manifest blob + the per-item secrets) and migrates the
+ * storage token into the sealed PAT.
+ */
+import { loadStore, saveStore, sealStore, sealPat,
+  unsealManifest, unsealSecret, unsealPat } from "./lib/sealstore.js";
+import { createSession } from "./lib/sealsession.js";
+
+const msg = document.getElementById("msg");
+const vaultHead = document.getElementById("vault_head");
+const vaultList = document.getElementById("vaultlist");
+const REPO_DIR = "/offlinepass";
+const VAULT_PATH = "state/10.gpg";
+
+// The URL params (the bg passes ?tab=; the popup.js captures the same
+// into fixedTabId — this module re-reads for its own use).
+const urlTab = new URLSearchParams(location.search).get("tab");
+const tabId = urlTab != null ? parseInt(urlTab, 10) : null;
+
+let store = null;      // the sealed store (the loaded once per open)
+let session = null;    // the two-push session (the manifest cache)
+let pageHost = null;   // the captured tab's site host
+
+function log(line) { msg.textContent = line; }
+
+/** The card acquisition (the app.js pattern): the paired device or the
+ *  WebUSB request prompt. */
+async function ensureCard() {
+  const { OpenPgpCard } = await import("./card/openpgp.js");
+  const card = await OpenPgpCard.open();
+  await card.select();
+  return card;
+}
+
+async function pageHostOf() {
+  if (tabId == null) return null;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return window.LpMatch.hostOf(tab.url || "");
+  } catch (e) { return null; }
+}
+
+/** The setup gate: no sealed store AND no repo config = the first run. */
+async function gateOrRun() {
+  store = await loadStore();
+  const { url, token } = await chrome.storage.local.get(["url", "token"]);
+  if (!store && !(url && token)) {
+    vaultHead.textContent = "Full mode — needs its first setup:";
+    const btn = document.createElement("button");
+    btn.textContent = "Open the vault setup (repo + keys)";
+    btn.onclick = () => {
+      const q = tabId != null ? "?tab=" + tabId : "";
+      chrome.windows.create({ url: "app.html" + q, type: "popup",
+        width: 560, height: 800, focused: true });
+      window.close();
+    };
+    vaultList.textContent = "";
+    vaultList.append(btn);
+    log("Full mode: connect the vault repo and pair the key once — " +
+      "then the entries match this site automatically.");
+    return false;
+  }
+  return true;
+}
+
+/** PUSH 1: the manifest decrypt (once per popup) + the site-filtered
+ *  render. The touch prompt = this call. */
+async function openSheet() {
+  const card = await ensureCard();
+  log("Touch the security key (the vault manifest)…");
+  session = createSession(store, card, log);
+  const manifest = await session.ensureManifest();
+  pageHost = await pageHostOf();
+
+  const ranked = manifest
+    .map((entry) => ({ entry, hit: pageHost ? window.LpMatch.rank(entry, pageHost) : 0 }))
+    .sort((a, b) => (b.hit - a.hit) ||
+      (b.entry.modifyTime - a.entry.modifyTime) ||
+      a.entry.name.localeCompare(b.entry.name));
+
+  vaultList.textContent = "";
+  let section = null;
+  let inMatched = false;
+  for (const { entry, hit } of ranked) {
+    if (hit && !inMatched) {
+      section = document.createElement("div");
+      section.className = "sechead";
+      section.textContent = "On " + pageHost + ":";
+      vaultList.append(section);
+      inMatched = true;
+    }
+    if (!hit && inMatched && !vaultList.querySelector("#allsec")) {
+      const all = document.createElement("div");
+      all.id = "allsec";
+      all.className = "sechead";
+      all.textContent = "All entries:";
+      vaultList.append(all);
+    }
+    const row = document.createElement("button");
+    row.className = "secondary";
+    row.textContent = entry.name + (entry.username ? " — " + entry.username : "");
+    row.onclick = () => pick(entry);
+    vaultList.append(row);
+  }
+  if (!pageHost) vaultHead.textContent = "The vault (touch = decrypt) — all entries:";
+  else vaultHead.textContent = "The vault for " + pageHost + " (touch = decrypt):";
+}
+
+/** PUSH 2: the picked entry's secret decrypt → the fill → the wipe. */
+async function pick(entry) {
+  try {
+    log("Touch the security key (the fill)…");
+    const sec = await session.secretFor(entry.uuid);
+    if (!sec) throw new Error("the entry's secret missing in the store");
+    const res = await window.__lpFillTab(sec.password, entry.username, tabId);
+    log(`filled (${res.count} password field(s))`);
+    // THE WIPE: the value is used and gone — the session never kept it,
+    // and the local reference dies with this closure.
+    setTimeout(() => { log(""); }, 4000);
+  } catch (e) {
+    log("the fill failed: " + (e && e.message || e));
+  }
+}
+
+/** THE SYNC: the repo fetch/merge/push (the sealed PAT) → the re-seal
+ *  into the manifest + the per-item secrets. */
+async function syncNow() {
+  try {
+    const card = await ensureCard();
+    const { url } = await chrome.storage.local.get("url");
+    if (!url) throw new Error("no repo configured — the setup first");
+    // THE PAT: the sealed unwrap (a push) or the storage token's
+    // one-time migration (the app page's legacy input).
+    let pat = store?.pat ? await unsealPat(store, card, log) : null;
+    if (!pat) {
+      const { token } = await chrome.storage.local.get("token");
+      if (!token) throw new Error("no PAT — the setup first");
+      pat = token;
+    }
+    const { syncVault } = await import("./git.js");
+    const out = await syncVault({ httpUrl: url, token: pat, card, onLog: log });
+    // The merged + pushed vault file → one decrypt (a push) → the re-seal.
+    const bytes = await new window.LightningFS("offlinepass-fs")
+      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+    log("sealing the store…");
+    const result = await (await import("./card/decrypt.js")).decryptWithCard(bytes, card, log);
+    const env = JSON.parse(new TextDecoder().decode(result.data));
+    const recipients = await (await import("./git.js")).recipientKeys(
+      new window.LightningFS("offlinepass-fs"), REPO_DIR);
+    const sealed = await sealStore(env, recipients);
+    if (!sealed.pat && pat) Object.assign(sealed, await sealPat(pat, recipients));
+    await saveStore(sealed);
+    store = sealed;
+    session = null; // the fresh store = the fresh session
+    log(`synced (rev ${out.rev}) — touch to open the sheet`);
+    await openSheet();
+  } catch (e) {
+    log("the sync failed: " + (e && e.message || e));
+  }
+}
+
+// -- the wiring ------------------------------------------------------------
+
+const syncBtn = document.createElement("button");
+syncBtn.className = "secondary";
+syncBtn.textContent = "Sync the vault (fetch + seal)";
+syncBtn.onclick = syncNow;
+document.getElementById("vault").prepend(syncBtn);
+
+(async () => {
+  if (!(await gateOrRun())) return;
+  if (!store) {
+    log("The repo is configured but not sealed yet — sync once to build the store.");
+    return;
+  }
+  try { await openSheet(); }
+  catch (e) { log("the sheet failed: " + (e && e.message || e)); }
+})();

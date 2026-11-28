@@ -47,7 +47,7 @@ export async function currentPlaintext(fs, card, token, httpUrl, onLog = () => {
 /** The recipients' public keys: the repo's keys/encrypt/*.pub.asc — the
  *  SAME contract app.js's persist() uses for its saves. [fsP] = the
  *  normalized promises API (the caller's `fsp.promises ?? fsp`). */
-async function recipientKeys(fsP, dir) {
+export async function recipientKeys(fsP, dir) {
   let names;
   try { names = await fsP.readdir(`${dir}/keys/encrypt`); }
   catch (e) {
