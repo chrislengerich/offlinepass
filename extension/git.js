@@ -180,6 +180,26 @@ export async function cloneVault({ httpUrl, token, card, fs: fsOverride = null, 
   return syncVault({ httpUrl, token, card, fs: fsp, repoDir: dir, onLog });
 }
 
+/** THE REMOTE NORMALIZER: whatever the user pastes — the https form,
+ *  the SSH form (git@github.com:owner/repo), the bare owner/repo, with
+ *  or without the .git — becomes the https URL the isogit transport
+ *  authenticates with the PAT. The un-normalized forms are WHY GitHub
+ *  answered with its sign-in flow (an SSH URL or a schemeless path
+ *  can't carry the Basic auth). */
+export function normalizeRemote(input) {
+  let t = (input || "").trim();
+  if (!t) return "";
+  // The SSH form: git@host:owner/repo(.git)
+  const ssh = t.match(/^git@([^:]+):(.+?)(?:\.git)?$/);
+  if (ssh) return `https://${ssh[1]}/${ssh[2]}.git`;
+  if (!t.includes("://")) {
+    // The bare owner/repo or the host/path without the scheme.
+    t = t.startsWith("github.com") ? "https://" + t : "https://github.com/" + t;
+  }
+  if (!t.endsWith(".git")) t += ".git";
+  return t;
+}
+
 /** The BARE clone (no decrypt, no card): the full-mode onboarding's
  *  step 1 — the repo materializes before the key step; the card sync
  *  follows in step 3. */
