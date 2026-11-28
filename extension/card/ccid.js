@@ -57,9 +57,26 @@ export class Ccid {
       // onboarding runs in a NORMAL window for that reason.
       const granted = (await navigator.usb.getDevices())
         .filter((d) => d.vendorId === Ccid.YUBICO_VID);
-      device = granted.length > 0 ? granted[0] : await requestDevice({
-        filters: [{ vendorId: Ccid.YUBICO_VID }],
-      });
+      if (granted.length > 0) {
+        device = granted[0];
+      } else {
+        try {
+          device = await requestDevice({
+            filters: [{ vendorId: Ccid.YUBICO_VID }],
+          });
+        } catch (filteredError) {
+          // THE NO-COMPATIBLE-DEVICES SCREEN: the ChromeOS's smartcard
+          // stack (the built-in service or the Smart Card Connector
+          // app) can hold the CCID interface — Chrome HIDES the claimed
+          // devices from the filtered chooser. The fallback = the
+          // UNFILTERED chooser (the user picks the YubiKey by eye —
+          // the Yubico 1050:0407 — and the grant is remembered).
+          if (filteredError.name !== "NotFoundError") {
+            throw new Error(describeClaimFailure(filteredError, plat));
+          }
+          device = await requestDevice({ filters: [] });
+        }
+      }
     } catch (e) {
       throw new Error(describeClaimFailure(e, plat));
     }
