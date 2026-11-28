@@ -40,3 +40,8 @@ test("the CSP keeps the script sources self-hosted", () => {
   assert.ok(csp.includes("script-src 'self'"),
     "the script sources must stay 'self' (the vendoring rule)");
 });
+
+test("the CSP names the SimpleLogin host the alias creation needs", () => {
+  assert.ok(csp.includes("app.simplelogin.io"),
+    "connect-src must include the SimpleLogin host (the ✨ alias chain)");
+});

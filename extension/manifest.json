@@ -16,7 +16,7 @@
     "storage"
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src https://api.github.com https://github.com https://codeload.github.com"
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src https://api.github.com https://github.com https://codeload.github.com https://app.simplelogin.io"
   },
   "web_accessible_resources": []
 }
