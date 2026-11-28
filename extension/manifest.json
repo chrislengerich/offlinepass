@@ -15,6 +15,12 @@
     "scripting",
     "storage"
   ],
+  "host_permissions": [
+    "https://github.com/*",
+    "https://api.github.com/*",
+    "https://codeload.github.com/*",
+    "https://app.simplelogin.io/*"
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src https://api.github.com https://github.com https://codeload.github.com https://app.simplelogin.io"
   },

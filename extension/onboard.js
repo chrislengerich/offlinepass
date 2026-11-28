@@ -10,7 +10,7 @@
  * only). The tab target (?tab=) survives the whole flow and returns
  * to the popup's sheet at the end.
  */
-import { bareClone, syncVault, recipientKeys } from "./git.js";
+import { bareClone, syncVault, recipientKeys, normalizeRemote } from "./git.js";
 import { sealStore, sealPat, saveStore } from "./lib/sealstore.js";
 
 const msg = document.getElementById("msg");
@@ -40,9 +40,13 @@ document.getElementById("btn_clone").addEventListener("click", async (e) => {
     const pat = document.getElementById("pat").value.trim();
     if (!url || !pat) throw new Error("the remote and the PAT both needed");
     log("Cloning the repo…");
-    await bareClone({ httpUrl: url, token: pat, onLog: log });
+    // THE REMOTE NORMALIZED (the https/ssh/bare forms → the https URL
+    // the PAT authenticates) — the un-normalized forms are why GitHub
+    // answered with its sign-in flow.
+    const remote = normalizeRemote(url);
+    await bareClone({ httpUrl: remote, token: pat, onLog: log });
     // The app page's compatibility: the same storage keys its settings read.
-    await chrome.storage.local.set({ url, token: pat });
+    await chrome.storage.local.set({ url: remote ?? url, token: pat });
     document.getElementById("step1").classList.remove("active");
     document.getElementById("step1").classList.add("done");
     showStep(2);
@@ -81,7 +85,8 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
     const url = document.getElementById("url").value.trim();
     const pat = document.getElementById("pat").value.trim();
     log("Syncing the vault (the merge touches the key)…");
-    const out = await syncVault({ httpUrl: url, token: pat, card, onLog: log });
+    const remote = normalizeRemote(url);
+    const out = await syncVault({ httpUrl: remote, token: pat, card, onLog: log });
     log("Reading the merged vault…");
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile("/offlinepass/state/10.gpg");
@@ -96,7 +101,7 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
     Object.assign(store, await sealPat(pat, recipients));
     await saveStore(store);
     // The app page's compatibility: the settings it reads.
-    await chrome.storage.local.set({ url, token: pat });
+    await chrome.storage.local.set({ url: remote ?? url, token: pat });
     done = true;
     document.getElementById("step3").classList.remove("active");
     document.getElementById("step3").classList.add("done");
