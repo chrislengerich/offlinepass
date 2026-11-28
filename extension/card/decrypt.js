@@ -120,29 +120,47 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
   onLog(`the PKESKs: ${pkesks.length}; the DEC slot: ${decKey.rsa ? `RSA-${decKey.modulusLen * 8}` : "EC"}`);
 
   const lastError = [];
+  let pinTried = false; // the PW1 verify-on-demand: one prompt cycle per call
   for (const pk of pkesks) {
     const pkesk = parsePkesk(pk.body);
     if (!pkesk) continue;
     if (pkesk.algorithm === 22) throw new DecryptError("EdDSA cannot decrypt");
-    try {
-      const m = await card.psodec(pkesk.mpiField, decKey);
-      // The response's shape: the older applets = the PKCS#1 type-2 block
-      // (the RSA: the modulus length); the newer = the unpadded M. Strip
-      // when the size says so (the same rule the Android's factory uses).
-      let sessionData = m;
-      if (decKey.rsa && m.length > decKey.modulusLen - 3) {
-        sessionData = stripType2(m);
+    // THE PW1 GATE: the freshly-plugged key's PSO:DEC fails with the
+    // 6982/6985 (the user verification not satisfied) — the verifyPin
+    // APDU is ready but needs the PIN from the UI hook. One prompt
+    // cycle per call; the card remembers the verification until the
+    // unplug (so the NEXT decryptWithCard goes straight through).
+    let attempts = 2;
+    for (let a = 0; a < attempts; a++) {
+      try {
+        const m = await card.psodec(pkesk.mpiField, decKey);
+        // The response's shape: the older applets = the PKCS#1 type-2 block
+        // (the RSA: the modulus length); the newer = the unpadded M. Strip
+        // when the size says so (the same rule the Android's factory uses).
+        let sessionData = m;
+        if (decKey.rsa && m.length > decKey.modulusLen - 3) {
+          sessionData = stripType2(m);
+        }
+        const { algorithm, key, name } = parseSessionData(sessionData);
+        onLog(`the session key: ${name} (${key.length}B)`);
+        const result = await openpgp.decrypt({
+          message,
+          sessionKeys: [{ data: key, algorithm: name }],
+          format: "binary",
+        });
+        return result;
+      } catch (e) {
+        const needsPw1 = a === 0 && e.sw && (e.sw === 0x6982 || e.sw === 0x6985);
+        if (needsPw1 && !pinTried && card.ensureDecVerified) {
+          onLog("the card wants its user PIN (the PW1) — prompting…");
+          pinTried = true;
+          if (await card.ensureDecVerified()) continue; // the retry the SAME recipient
+          lastError.push(`${pkesk.keyId.slice(-8)}: the PIN prompt was declined`);
+          break;
+        }
+        lastError.push(`${pkesk.keyId.slice(-8)}: ${e.message}`);
+        break;
       }
-      const { algorithm, key, name } = parseSessionData(sessionData);
-      onLog(`the session key: ${name} (${key.length}B)`);
-      const result = await openpgp.decrypt({
-        message,
-        sessionKeys: [{ data: key, algorithm: name }],
-        format: "binary",
-      });
-      return result;
-    } catch (e) {
-      lastError.push(`${pkesk.keyId.slice(-8)}: ${e.message}`);
     }
   }
   throw new DecryptError(

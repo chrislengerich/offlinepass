@@ -17,6 +17,14 @@ import { Ccid } from "./ccid.js";
 
 const OPENPGP_AID = [0xa0, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00];
 
+// THE PIN-PROMPT HOOK (the module-level, the Android's openPgpPinPrompt
+// pattern): the UI surfaces (the popup, the onboarding) set it; the
+// decrypt path consumes it on the PW1-required statuses. The hook
+// receives the attempt index (0-based) and returns the PIN or null
+// (the declined).
+let pinPromptHook = null;
+export function setPinPrompt(fn) { pinPromptHook = fn; }
+
 export class OpenPgpCard {
   static async open() { return new OpenPgpCard(await Ccid.open()); }
 
@@ -88,7 +96,29 @@ export class OpenPgpCard {
     while (bytes.length < 8) bytes.push(0x20);
     await this.send(this.apdu(0x00, 0x20, 0x00, 0x82, bytes));
   }
-
+  async ensureDecVerified() {
+    if (this.__pw1Verified) return true;
+    if (!pinPromptHook) return false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const pin = await pinPromptHook(attempt);
+      if (!pin) return false; // the declined
+      try {
+        await this.verifyPin(pin);
+        this.__pw1Verified = true;
+        return true;
+      } catch (e) {
+        if (e.sw && (e.sw & 0xff00) === 0x6300) {
+          const left = e.sw & 0xff;
+          if (left === 0) throw new Error(
+            "the OpenPGP PIN is blocked (the zero attempts left) — the reset " +
+            "code (the admin-less reset) or a re-plug into gpg is needed");
+          continue; // the retry (the counter rides the next prompt)
+        }
+        throw e;
+      }
+    }
+    return false;
+  }
   /** The DEC slot's public key (the DO 0x7F49): the TLV parse → the
    *  modulus (the 0x81 tag) for the RSA's zero-padding, and the key
    *  type. The read = unauthenticated (no PIN). */
