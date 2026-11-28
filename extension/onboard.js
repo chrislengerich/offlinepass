@@ -26,6 +26,13 @@ const msg = document.getElementById("msg");
 const urlTab = new URLSearchParams(location.search).get("tab");
 const tabId = urlTab != null ? parseInt(urlTab, 10) : null;
 
+// THE REPO DEFAULT (the convenience): the stored url wins (the
+// re-setup), otherwise the test repo — the user's single vault home.
+const REPO_DEFAULT = "https://github.com/planetaltitude/offlinepass-test0";
+chrome.storage.local.get("url", (v) => {
+  document.getElementById("url").value = v.url || REPO_DEFAULT;
+});
+
 let card = null;
 let done = false;
 
