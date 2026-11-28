@@ -64,7 +64,7 @@ async function gateOrRun() {
     btn.textContent = "Set up full mode (the guided flow)";
     btn.onclick = () => {
       const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "onboard.html" + q, type: "popup",
+      chrome.windows.create({ url: "onboard.html" + q, type: "normal",
         width: 560, height: 800, focused: true });
       window.close();
     };
@@ -83,7 +83,7 @@ async function gateOrRun() {
     btn.textContent = "Finish the setup (the guided flow)";
     btn.onclick = () => {
       const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "onboard.html" + q, type: "popup",
+      chrome.windows.create({ url: "onboard.html" + q, type: "normal",
         width: 560, height: 800, focused: true });
       window.close();
     };

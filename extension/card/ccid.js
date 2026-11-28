@@ -49,7 +49,15 @@ export class Ccid {
       : platform.includes("win") ? "windows" : "linux";
     let device;
     try {
-      device = await requestDevice({
+      // THE PREVIOUSLY-GRANTED FIRST: the WebUSB's remembered permission
+      // skips the chooser entirely (the "re-grant" path = the error's own
+      // advice). The chooser only appears when nothing is granted — and
+      // Chrome can fail to display it AT ALL inside the extension's
+      // type:popup windows (the measured silent NotFoundError) — the
+      // onboarding runs in a NORMAL window for that reason.
+      const granted = (await navigator.usb.getDevices())
+        .filter((d) => d.vendorId === Ccid.YUBICO_VID);
+      device = granted.length > 0 ? granted[0] : await requestDevice({
         filters: [{ vendorId: Ccid.YUBICO_VID }],
       });
     } catch (e) {
