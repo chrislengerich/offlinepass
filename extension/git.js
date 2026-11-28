@@ -179,3 +179,15 @@ export async function cloneVault({ httpUrl, token, card, fs: fsOverride = null, 
   onLog("cloned");
   return syncVault({ httpUrl, token, card, fs: fsp, repoDir: dir, onLog });
 }
+
+/** The BARE clone (no decrypt, no card): the full-mode onboarding's
+ *  step 1 — the repo materializes before the key step; the card sync
+ *  follows in step 3. */
+export async function bareClone({ httpUrl, token, fs: fsOverride = null, repoDir = null, onLog = () => {} }) {
+  const git = gitLib();
+  const fsp = fsOverride ?? new (window.LightningFS)("offlinepass-fs");
+  const dir = repoDir ?? REPO_DIR;
+  await git.clone({ fs: fsp, http: httpLib(), url: httpUrl, dir, depth: 50,
+    onAuth: () => ({ username: "x", password: token }) });
+  onLog("cloned");
+}
