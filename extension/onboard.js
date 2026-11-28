@@ -33,18 +33,60 @@ function showStep(n) {
 
 // -- step 1: the repo ------------------------------------------------------
 
+// THE OVERWRITE: a local clone can hold UN-PUSHED local commits (the
+// save's push-failure semantics keep them locally) — the re-clone
+// discards them. The first click = the warning; the second = the
+// deliberate overwrite (the remote = the source of truth, but the
+// local-only commits die with the copy).
+let overwriteArmed = false;
+
+async function repoExists() {
+  const fsp = new window.LightningFS("offlinepass-fs");
+  try {
+    await fsp.promises.stat("/offlinepass/.git");
+    return true;
+  } catch (e) { return false; }
+}
+
+/** The recursive delete (the lightning-fs's rmdir has no recursive). */
+async function rmrf(fsp, path) {
+  let stat = null;
+  try { stat = await fsp.promises.stat(path); } catch (e) { return; }
+  if (stat.isDirectory()) {
+    const names = await fsp.promises.readdir(path);
+    for (const n of names) await rmrf(fsp, path + "/" + n);
+    await fsp.promises.rmdir(path);
+  } else {
+    await fsp.promises.unlink(path);
+  }
+}
+
 document.getElementById("btn_clone").addEventListener("click", async (e) => {
   e.target.disabled = true;
   try {
     const url = document.getElementById("url").value.trim();
     const pat = document.getElementById("pat").value.trim();
     if (!url || !pat) throw new Error("the remote and the PAT both needed");
+    if (!overwriteArmed && (await repoExists())) {
+      overwriteArmed = true;
+      log("A local copy of this repo already exists — re-cloning DISCARDS it, " +
+        "including any un-pushed local commits. Click again to overwrite.", true);
+      e.target.textContent = "Overwrite the local copy and clone";
+      return;
+    }
     log("Cloning the repo…");
     // THE REMOTE NORMALIZED (the https/ssh/bare forms → the https URL
     // the PAT authenticates) — the un-normalized forms are why GitHub
     // answered with its sign-in flow.
     const remote = normalizeRemote(url);
+    if (overwriteArmed) {
+      const fsp = new window.LightningFS("offlinepass-fs");
+      await rmrf(fsp, "/offlinepass");
+      log("The local copy wiped — cloning fresh…");
+    }
     await bareClone({ httpUrl: remote, token: pat, onLog: log });
+    overwriteArmed = false;
+    e.target.textContent = "Clone the repo";
     // The app page's compatibility: the same storage keys its settings read.
     await chrome.storage.local.set({ url: remote ?? url, token: pat });
     document.getElementById("step1").classList.remove("active");
