@@ -106,9 +106,10 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
 
   // The remote state first (the fetch = cheap; the tracking = isogit's).
   onLog("fetching…");
-  await git.fetch({ fs: fsp, http: httpLib(), url: httpUrl, dir,
+  await git.fetch({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir,
     onAuth: () => ({ username: "x", password: token }) });
   out.fetched = true;
+  await scrubConfigAuth(fsp, dir);
 
   // The local vault's plaintext (the decrypted on demand).
   let localPlain = null, hasLocal = false;
@@ -159,9 +160,10 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
   await git.add({ fs: fsp, dir, filepath: VAULT_PATH });
   await git.commit({ fs: fsp, dir, message: `Update 10.gpg (rev ${merged.rev})`, author });
   try {
-    await git.push({ fs: fsp, http: httpLib(), url: httpUrl, dir, force: false,
+    await git.push({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir, force: false,
     onAuth: () => ({ username: "x", password: token }) });
     out.pushed = true;
+    await scrubConfigAuth(fsp, dir);
   } catch (e) {
     onLog(`the push failed (${e.message}) — the local commit stays, retried next sync`);
   }
@@ -171,12 +173,9 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
 /** The one-time clone (the fresh device). The [fs]/[repoDir] params =
  *  the same test seams [syncVault] has. */
 export async function cloneVault({ httpUrl, token, card, fs: fsOverride = null, repoDir = null, onLog = () => {} }) {
-  const git = gitLib();
   const fsp = fsOverride ?? new (window.LightningFS)("offlinepass-fs");
   const dir = repoDir ?? REPO_DIR;
-  await git.clone({ fs: fsp, http: httpLib(), url: httpUrl, dir, depth: 50,
-    onAuth: () => ({ username: "x", password: token }) });
-  onLog("cloned");
+  await bareClone({ httpUrl, token, fs: fsp, repoDir: dir, onLog });
   return syncVault({ httpUrl, token, card, fs: fsp, repoDir: dir, onLog });
 }
 
@@ -200,16 +199,49 @@ export function normalizeRemote(input) {
   return t;
 }
 
+/** THE AUTH-EMBEDDED URL: the isogit core parses the userinfo from the
+ *  URL for the FIRST request (the onAuth fires only on the 401 retry) —
+ *  and the extension's privileged fetch surfaces Chrome's NATIVE
+ *  sign-in dialog on the bare 401's Basic challenge (the measured
+ *  'spurious empty login form'). The token rides the URL → the first
+ *  request carries the Authorization header → no 401 → no dialog. */
+export function authUrl(httpUrl, token) {
+  try {
+    const u = new URL(httpUrl);
+    if (!token) return u.toString();
+    u.username = "x";
+    u.password = token;
+    return u.toString();
+  } catch (e) { return httpUrl; }
+}
+
+/** THE CONFIG SCRUB: isogit's clone writes the remote url INTO
+ *  .git/config (the IndexedDB at rest!) — the auth-embedded form would
+ *  park the PAT on disk. The userinfo is stripped after every git op
+ *  (best-effort: the config shapes vary). */
+export async function scrubConfigAuth(fsp, dir) {
+  try {
+    const path = `${dir}/.git/config`;
+    const cfg = await fsp.promises.readFile(path, "utf8");
+    const clean = cfg.replace(/(https?:\/\/)[^@/\s]+@/g, "$1");
+    if (clean !== cfg) await fsp.promises.writeFile(path, clean);
+  } catch (e) { /* best-effort */ }
+}
+
 /** The BARE clone (no decrypt, no card): the full-mode onboarding's
  *  step 1 — the repo materializes before the key step; the card sync
- *  follows in step 3. */
+ *  follows in step 3. The clone's fetch rides the AUTH-EMBEDDED url
+ *  (the first-request auth — no 401 challenge, no Chrome dialog), and
+ *  the config is scrubbed after (the PAT never parks in the
+ *  IndexedDB). */
 export async function bareClone({ httpUrl, token, fs: fsOverride = null, repoDir = null, onLog = () => {} }) {
   const git = gitLib();
   const fsp = fsOverride ?? new (window.LightningFS)("offlinepass-fs");
   const dir = repoDir ?? REPO_DIR;
-  await git.clone({ fs: fsp, http: httpLib(), url: httpUrl, dir, depth: 50,
+  await git.clone({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir, depth: 50,
     onAuth: () => ({ username: "x", password: token }) });
   onLog("cloned");
+  await scrubConfigAuth(fsp, dir);
 }
 
 /** THE PERSIST PRIMITIVE (the app page's persist, shared): the re-encrypt
@@ -237,8 +269,9 @@ export async function persistEnvelope({ env, recipients, fs: fsOverride = null, 
   let pushed = false;
   if (httpUrl && token) {
     try {
-      await git.push({ fs: fsp, http: httpLib(), httpUrl, token, dir, force: false });
+      await git.push({ fs: fsp, http: httpLib(), httpUrl: authUrl(httpUrl, token), token, dir, force: false });
       pushed = true;
+      await scrubConfigAuth(fsp, dir);
       onLog(`pushed (rev ${env.rev})`);
     } catch (e) {
       onLog(`the push failed — the local commit stays (${e.message})`);
