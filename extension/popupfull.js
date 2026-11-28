@@ -291,6 +291,84 @@ async function generateAndSave() {
   }
 }
 
+/** THE ✨ GENERATE-ALIAS + SAVE + FILL: the SL item's key (the per-item
+ *  decrypt — a push) → the chain (the options → the default domain →
+ *  the create) → the vault decrypt (a push) → the upsert (the alias =
+ *  the username AND the email) → the re-encrypt/commit/push (the PAT =
+ *  a push) → the re-seal → the fill (the generated password in
+ *  memory). The SL-limit failure = the honest toast, no save. */
+async function generateAliasAndSave() {
+  try {
+    if (!pageHost) throw new Error("no site context — open from a site's tab");
+    const username = aliasUser.value.trim();
+    // THE SL ITEM: the manifest's SL-host entry (the metadata is in
+    // memory after push 1 — the linked check needs no extra decrypt).
+    const slEntry = (session.manifest || []).find((m) =>
+      (m.urls || []).some((u) => u.includes("simplelogin.io")));
+    if (!slEntry) throw new Error("SimpleLogin is not linked");
+    log("Decrypting the SimpleLogin key (a touch)…");
+    const slSec = await session.secretFor(slEntry.uuid);
+    const apiKey = slSec?.password;
+    if (!apiKey) throw new Error("the SimpleLogin key is blank");
+    const { createSlChain } = await import("./lib/slchain.js");
+    const alias = await createSlChain().createAlias(apiKey, pageHost);
+    log(`The alias created: ${alias} — saving…`);
+    const password = genPassword();
+    const card = await ensureCard();
+    log("Decrypting the vault (a touch)…");
+    const bytes = await new window.LightningFS("offlinepass-fs")
+      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+    const { decryptWithCard } = await import("./card/decrypt.js");
+    const result = await decryptWithCard(bytes, card, log);
+    const env = JSON.parse(new TextDecoder().decode(result.data));
+    const newItem = {
+      data: {
+        metadata: { itemUuid: "", name: pageHost, note: "" },
+        content: {
+          itemUsername: username || alias, itemEmail: alias, password,
+          urls: ["https://" + pageHost], modifyTime: 0,
+        },
+      },
+    };
+    const existing = findUpsertTarget(env, newItem);
+    if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
+    const { upsertItem } = await import("./vault.js");
+    upsertItem(env, newItem);
+    log("Re-encrypting + committing…");
+    const { persistEnvelope, recipientKeys } = await import("./git.js");
+    const fsp = new window.LightningFS("offlinepass-fs");
+    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
+    const pat = await (async () => {
+      const p = store.pat ? await unsealPat(store, card, log) : null;
+      if (p) return p;
+      const { token } = await chrome.storage.local.get("token");
+      return token;
+    })();
+    if (!pat) throw new Error("no PAT for the push — the setup first");
+    const out = await persistEnvelope({ env, recipients,
+      httpUrl: (await chrome.storage.local.get("url")).url, token: pat, onLog: log });
+    const sealed = await sealStore(env, recipients);
+    Object.assign(sealed, { pat: store.pat });
+    await saveStore(sealed);
+    store = sealed;
+    session.addManifestEntry({
+      uuid: newItem.data.metadata.itemUuid,
+      name: newItem.data.metadata.name,
+      username: newItem.data.content.itemUsername,
+      email: newItem.data.content.itemEmail,
+      urls: newItem.data.content.urls,
+      modifyTime: newItem.data.content.modifyTime,
+    });
+    log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓") +
+      " — filling…");
+    const res = await window.__lpFillTab(password, username || alias, tabId);
+    log(`filled (${res.count} password field(s))`);
+    aliasUser.value = "";
+  } catch (e) {
+    log("the alias failed: " + (e && e.message || e));
+  }
+}
+
 // -- the wiring ------------------------------------------------------------
 
 const syncBtn = document.createElement("button");
@@ -315,6 +393,34 @@ genBtn.textContent = "⚡ Generate & save";
 genBtn.onclick = generateAndSave;
 genRow.append(genUser, genBtn);
 document.getElementById("vault").appendChild(genRow);
+
+// THE ✨ ALIAS ROW: only when the manifest carries the SL item (the
+// linked check = the metadata scan — no extra decrypt). The visibility
+// toggles the INLINE display (the .hidden class loses to the inline
+// flex).
+function refreshAliasRow() {
+  const linked = (session?.manifest || []).some((m) =>
+    (m.urls || []).some((u) => u.includes("simplelogin.io")));
+  aliasRow.style.display = linked ? "flex" : "none";
+}
+const aliasRow = document.createElement("div");
+aliasRow.id = "aliasrow";
+aliasRow.style.cssText = "display:none;gap:4px;margin:6px 0;";
+const aliasUser = document.createElement("input");
+aliasUser.placeholder = "username (optional — the alias fills the email)";
+aliasUser.style.cssText = genUser.style.cssText;
+const aliasBtn = document.createElement("button");
+aliasBtn.style.cssText = "width:auto;margin:0;padding:6px 10px;font-size:0.8rem;";
+aliasBtn.textContent = "✨ Alias & save";
+aliasBtn.onclick = generateAliasAndSave;
+aliasRow.append(aliasUser, aliasBtn);
+document.getElementById("vault").appendChild(aliasRow);
+// The refresh hook: the sheet's open re-evaluates the alias row.
+const _origOpen = openSheet;
+openSheet = async function () {
+  await _origOpen.apply(this, arguments);
+  refreshAliasRow();
+};
 
 (async () => {
   if (!(await gateOrRun())) return;
