@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>offlinepass — full mode setup</title>
+  <style>
+    body { font-family: Arial, sans-serif; width: 480px; margin: 0 auto; padding: 16px;
+           background: #16181d; color: #eee; }
+    h1 { font-size: 1.1rem; margin: 0 0 4px; }
+    .sub { font-size: 0.78rem; color: #9aa3b5; margin-bottom: 14px; }
+    .step { border: 1px solid #2a2e37; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .step.active { border-color: #2c62d1; }
+    .step.done { border-color: #3f8f5f; opacity: 0.75; }
+    .step h2 { font-size: 0.9rem; margin: 0 0 8px; }
+    .step .num { color: #7fa7ff; }
+    label { display: block; font-size: 0.75rem; color: #9aa3b5; margin: 6px 0 2px; }
+    input { width: 100%; box-sizing: border-box; padding: 7px; font-size: 0.85rem;
+            background: #0f1116; color: #eee; border: 1px solid #2a2e37; border-radius: 6px; }
+    button { display: block; width: 100%; margin-top: 10px; padding: 8px; font-size: 0.9rem;
+             border: 0; border-radius: 6px; background: #2c62d1; color: #fff; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    button.secondary { background: #3a3f4a; }
+    #msg { font-size: 0.75rem; color: #ffd75e; min-height: 2.4em; margin-top: 6px; }
+    .ok { color: #9fe29f; }
+    a { color: #7fa7ff; font-size: 0.72rem; }
+  </style>
+</head>
+<body>
+  <h1>Full mode — setup</h1>
+  <div class="sub">The vault repo, the security key, the first sync — once. The same shape as the phone's onboarding.</div>
+
+  <div id="step1" class="step active">
+    <h2><span class="num">1.</span> The vault repo</h2>
+    <label>The remote (https://github.com/you/vault.git)</label>
+    <input id="url" placeholder="https://github.com/you/vault.git" />
+    <label>The fine-grained PAT (the contents read/write on this repo only)</label>
+    <input id="pat" type="password" placeholder="github_pat_…" />
+    <button id="btn_clone">Clone the repo</button>
+  </div>
+
+  <div id="step2" class="step">
+    <h2><span class="num">2.</span> The security key</h2>
+    <div class="sub">The browser asks for the USB device once; Chrome remembers it.</div>
+    <button id="btn_key">Authorize the security key</button>
+  </div>
+
+  <div id="step3" class="step">
+    <h2><span class="num">3.</span> First sync + seal</h2>
+    <div class="sub">The repo decrypts (a touch), re-seals per item locally, the plaintext never persists.</div>
+    <button id="btn_sync">Sync and seal</button>
+  </div>
+
+  <div id="msg"></div>
+  <a href="#" id="lnk_adv">The advanced settings (the app page)</a>
+  <script src="lib/lightning-fs.min.js"></script>
+  <script src="lib/isogit.umd.min.js"></script>
+  <script src="lib/isogit-http.umd.js"></script>
+  <script src="vendor/pako.min.js"></script>
+  <script src="lib/store.js"></script>
+  <script type="module" src="onboard.js"></script>
+</body>
+</html>

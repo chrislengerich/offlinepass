@@ -52,24 +52,44 @@ async function pageHostOf() {
   } catch (e) { return null; }
 }
 
-/** The setup gate: no sealed store AND no repo config = the first run. */
+/** The setup gate: no sealed store AND no repo config = the first run —
+ *  the GUIDED onboarding (the Android GetStarted's shape: the repo →
+ *  the key → the sync+seal), not the app page's power surface. */
 async function gateOrRun() {
   store = await loadStore();
   const { url, token } = await chrome.storage.local.get(["url", "token"]);
   if (!store && !(url && token)) {
     vaultHead.textContent = "Full mode — needs its first setup:";
     const btn = document.createElement("button");
-    btn.textContent = "Open the vault setup (repo + keys)";
+    btn.textContent = "Set up full mode (the guided flow)";
     btn.onclick = () => {
       const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "app.html" + q, type: "popup",
+      chrome.windows.create({ url: "onboard.html" + q, type: "popup",
         width: 560, height: 800, focused: true });
       window.close();
     };
     vaultList.textContent = "";
     vaultList.append(btn);
-    log("Full mode: connect the vault repo and pair the key once — " +
-      "then the entries match this site automatically.");
+    log("Three steps: the repo, the key, the first sync — then the " +
+      "entries match this site automatically.");
+    return false;
+  }
+  if (!store) {
+    // The repo configured (the app page's era) but nothing sealed: the
+    // onboarding's step 3 completes it — the guided flow skips the
+    // already-done parts gracefully (the clone is a no-op re-clone).
+    vaultHead.textContent = "Full mode — the repo exists, the store doesn't:";
+    const btn = document.createElement("button");
+    btn.textContent = "Finish the setup (the guided flow)";
+    btn.onclick = () => {
+      const q = tabId != null ? "?tab=" + tabId : "";
+      chrome.windows.create({ url: "onboard.html" + q, type: "popup",
+        width: 560, height: 800, focused: true });
+      window.close();
+    };
+    vaultList.textContent = "";
+    vaultList.append(btn);
+    log("The guided flow re-uses the stored repo and the key.");
     return false;
   }
   return true;
