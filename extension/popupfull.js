@@ -191,6 +191,106 @@ async function syncNow() {
   }
 }
 
+/** THE SITE+IDENTITY UPSERT MATCH (the Android upsertMatch rule's port):
+ *  the SITE = the url-host overlap (the dot-boundary rule), the
+ *  IDENTITY = the username-first trimmed equality. The password never
+ *  gates the match (a changed password on the same login = the update). */
+function findUpsertTarget(env, newItem) {
+  const hosts = (newItem.data.content.urls || [])
+    .map((u) => window.LpMatch.hostOf(u)).filter(Boolean);
+  const identity = (newItem.data.content.itemUsername ||
+    newItem.data.content.itemEmail || "").trim();
+  if (!identity) return null;
+  return (env.vaults.local.items || []).find((ex) => {
+    if ((env.deletedItemUuids || []).includes(ex.data?.metadata?.itemUuid)) return false;
+    const exHosts = (ex.data?.content?.urls || [])
+      .map((u) => window.LpMatch.hostOf(u)).filter(Boolean);
+    const siteMatch = hosts.some((h) =>
+      exHosts.some((eh) => eh && (eh === h || eh.endsWith("." + h) || h.endsWith("." + eh))));
+    if (!siteMatch) return false;
+    const exIdentity = (ex.data?.content?.itemUsername ||
+      ex.data?.content?.itemEmail || "").trim();
+    return exIdentity === identity;
+  });
+}
+
+/** THE PASSWORD GEN (the Android's default shape): 16 chars over the
+ *  letters + the digits. */
+function genPassword() {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const buf = new Uint32Array(16);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (v) => alphabet[v % alphabet.length]).join("");
+}
+
+/** THE ⚡ GENERATE + SAVE + FILL: the vault decrypt (a push) → the
+ *  site+identity upsert → the re-encrypt/commit/push (the PAT unwrap =
+ *  a push) → the store re-seal (no pushes — the public-key encrypts) →
+ *  the fill (the generated password is in memory — no decrypt needed). */
+async function generateAndSave() {
+  try {
+    if (!pageHost) throw new Error("no site context — open from a site's tab");
+    const username = genUser.value.trim();
+    const password = genPassword();
+    const card = await ensureCard();
+    log("Decrypting the vault (a touch)…");
+    const bytes = await new window.LightningFS("offlinepass-fs")
+      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+    const { decryptWithCard } = await import("./card/decrypt.js");
+    const result = await decryptWithCard(bytes, card, log);
+    const env = JSON.parse(new TextDecoder().decode(result.data));
+    const newItem = {
+      data: {
+        metadata: { itemUuid: "", name: pageHost, note: "" },
+        content: {
+          itemUsername: username, itemEmail: "", password,
+          urls: ["https://" + pageHost], modifyTime: 0,
+        },
+      },
+    };
+    const existing = findUpsertTarget(env, newItem);
+    if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
+    const { upsertItem } = await import("./vault.js");
+    upsertItem(env, newItem);
+    log("Re-encrypting + committing…");
+    const { persistEnvelope, recipientKeys } = await import("./git.js");
+    const fsp = new window.LightningFS("offlinepass-fs");
+    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
+    const pat = await (async () => {
+      const p = store.pat ? await unsealPat(store, card, log) : null;
+      if (p) return p;
+      const { token } = await chrome.storage.local.get("token");
+      return token;
+    })();
+    if (!pat) throw new Error("no PAT for the push — the setup first");
+    const out = await persistEnvelope({ env, recipients,
+      httpUrl: (await chrome.storage.local.get("url")).url, token: pat, onLog: log });
+    // THE RE-SEAL (no pushes — the public-key encrypts) + the session's
+    // manifest patch (the new entry joins the cache without a touch —
+    // the metadata is in memory, no re-decrypt).
+    const sealed = await sealStore(env, recipients);
+    Object.assign(sealed, { pat: store.pat });
+    await saveStore(sealed);
+    store = sealed;
+    session.addManifestEntry({
+      uuid: newItem.data.metadata.itemUuid,
+      name: newItem.data.metadata.name,
+      username: newItem.data.content.itemUsername,
+      email: newItem.data.content.itemEmail,
+      urls: newItem.data.content.urls,
+      modifyTime: newItem.data.content.modifyTime,
+    });
+    log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓ (the local commit — the sync merges)") +
+      " — filling…");
+    // THE FILL: the generated password is in memory — no decrypt.
+    const res = await window.__lpFillTab(password, username, tabId);
+    log(`filled (${res.count} password field(s))`);
+    genUser.value = "";
+  } catch (e) {
+    log("the generate failed: " + (e && e.message || e));
+  }
+}
+
 // -- the wiring ------------------------------------------------------------
 
 const syncBtn = document.createElement("button");
@@ -198,6 +298,23 @@ syncBtn.className = "secondary";
 syncBtn.textContent = "Sync the vault (fetch + seal)";
 syncBtn.onclick = syncNow;
 document.getElementById("vault").prepend(syncBtn);
+
+// THE ⚡ GENERATE ROW: the optional username + the generate — the save
+// (the site+identity upsert) rides the same session, the fill = free
+// (the generated password never needs a decrypt).
+const genRow = document.createElement("div");
+genRow.id = "genrow";
+genRow.style.cssText = "display:flex;gap:4px;margin:6px 0;";
+const genUser = document.createElement("input");
+genUser.placeholder = "username (optional)";
+genUser.style.cssText = "flex:1;box-sizing:border-box;padding:6px;font-size:0.8rem;" +
+  "background:#0f1116;color:#eee;border:1px solid #2a2e37;border-radius:6px;";
+const genBtn = document.createElement("button");
+genBtn.style.cssText = "width:auto;margin:0;padding:6px 10px;font-size:0.8rem;";
+genBtn.textContent = "⚡ Generate & save";
+genBtn.onclick = generateAndSave;
+genRow.append(genUser, genBtn);
+document.getElementById("vault").appendChild(genRow);
 
 (async () => {
   if (!(await gateOrRun())) return;
