@@ -52,7 +52,12 @@ document.getElementById("btn_clone").addEventListener("click", async (e) => {
     showStep(2);
     log("The repo is in place. Now the key.", true);
   } catch (err) {
-    log("The clone failed: " + (err && err.message || err));
+    const m = String(err && err.message || err);
+    log(/401|Repository not found|Unauthorized/i.test(m)
+      ? "GitHub rejected the token (401 'Repository not found.') — the " +
+        "fine-grained PAT needs Repository access = THIS repo selected, " +
+        "and Permissions → Contents = Read and write."
+      : "The clone failed: " + m);
   }
   e.target.disabled = false;
 });
@@ -114,7 +119,11 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
       window.close();
     }, 1200);
   } catch (err) {
-    log("The sync failed: " + (err && err.message || err));
+    const m = String(err && err.message || err);
+    log(/401|Repository not found|Unauthorized/i.test(m)
+      ? "GitHub rejected the token (401) — the PAT's Repository access " +
+        "and the Contents permission are the usual cause."
+      : "The sync failed: " + m);
   }
   e.target.disabled = false;
 });
