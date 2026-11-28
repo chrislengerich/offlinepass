@@ -95,3 +95,117 @@ test("the EdDSA PKESK (algo 22) is rejected by name (it cannot decrypt)", async 
     decryptWithCard(m, fakeRsaCard(recipient, "old"), () => {}),
     (e) => e instanceof DecryptError && e.message.includes("EdDSA cannot decrypt"));
 });
+
+// -- THE PW1 GATE (the verify-on-demand: the measured freshly-plugged
+//    key's PSO:DEC fails with the 6982/6985 until the PIN) --------------
+
+test("the PW1 gate: the prompt + the verify + the retry of the SAME recipient", async () => {
+  const recipient = await rsaRecipient();
+  const blob = await envelopeTo([recipient], PAYLOAD);
+  const base = fakeRsaCard(recipient, "new");
+  let verified = false;
+  let prompts = 0;
+  let pinPromptHook = null;
+  pinPromptHook = async (attempt) => (prompts < 2 ? "123456" : null);
+  const flaky = Object.assign(Object.create(base), {
+    async ensureDecVerified() {
+      const p = await pinPromptHook?.(0);
+      if (p == null) return false;
+      await this.verifyPin(p);
+      return verified;
+    },
+    async psodec(ct, dk) {
+      if (!verified) {
+        const e = new Error("the card status 0x6982");
+        e.sw = 0x6982;
+        throw e;
+      }
+      return base.psodec(ct, dk);
+    },
+    async verifyPin(pin) {
+      prompts++;
+      if (pin === "123456") { verified = true; return; }
+      const e = new Error("the card status 0x63c2");
+      e.sw = 0x63c2;
+      throw e;
+    },
+  });
+  const { setPinPrompt } = await import("../card/openpgp.js");
+  setPinPrompt((a) => pinPromptHook?.(a));
+  const lines = [];
+  const out = await decryptWithCard(blob, flaky, (l) => lines.push(l));
+  assert.ok(out.data, "the decrypt succeeds after the verify");
+  assert.equal(prompts, 1, "one prompt (the correct PIN on the first attempt)");
+  assert.ok(lines.some((l) => l.includes("the card wants its user PIN")),
+    "the gate logs the prompting");
+  setPinPrompt(null);
+});
+
+test("the PW1 gate declined → the named failure, no hang", async () => {
+  const recipient = await rsaRecipient();
+  const blob = await envelopeTo([recipient], PAYLOAD);
+  const base = fakeRsaCard(recipient, "new");
+  let verified = false;
+  let pinPromptHook = null;
+  const flaky = Object.assign(Object.create(base), {
+    async ensureDecVerified() { return false; }, // THE DECLINE
+    async psodec(ct, dk) {
+      if (!verified) { const e = new Error("0x6982"); e.sw = 0x6982; throw e; }
+      return base.psodec(ct, dk);
+    },
+    async verifyPin() { verified = true; }, // the user's correct PIN given
+  });
+  const { setPinPrompt } = await import("../card/openpgp.js");
+  setPinPrompt(() => null); // THE DECLINE
+  await assert.rejects(() => decryptWithCard(blob, flaky), DecryptError);
+  setPinPrompt(null);
+});
+
+test("the PW1 gate: the wrong PIN rides the counter, the correct one on the retry", async () => {
+  const recipient = await rsaRecipient();
+  const blob = await envelopeTo([recipient], PAYLOAD);
+  const base = fakeRsaCard(recipient, "new");
+  let verified = false;
+  const pin = "000000";
+  let pinPromptHook = null;
+  pinPromptHook = async (attempt) => {
+    tried.push(attempt);
+    return attempt === 0 ? "999999" : pin; // the wrong first, the correct second
+  };
+  const flaky = Object.assign(Object.create(base), {
+    // THE CLASS'S SHAPE: the 0x63CX counter → the re-prompt loop (the
+    // wrong PIN then the correct — the counter rides the prompts).
+    async ensureDecVerified() {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const p = await pinPromptHook?.(attempt);
+        if (p == null) return false;
+        try {
+          await this.verifyPin(p);
+          verified = true;
+          return true;
+        } catch (e) {
+          if (e.sw && (e.sw & 0xff00) === 0x6300) continue;
+          throw e;
+        }
+      }
+      return false;
+    },
+    async psodec(ct, dk) {
+      if (!verified) { const e = new Error("0x6982"); e.sw = 0x6982; throw e; }
+      return base.psodec(ct, dk);
+    },
+    async verifyPin(p) {
+      if (p === pin) { verified = true; return; }
+      const e = new Error("the card status 0x63c2");
+      e.sw = 0x63c2;
+      throw e;
+    },
+  });
+  const { setPinPrompt } = await import("../card/openpgp.js");
+  const tried = [];
+  setPinPrompt((a) => pinPromptHook?.(a));
+  const out = await decryptWithCard(blob, flaky);
+  assert.ok(out.data, "the decrypt succeeds on the corrected retry");
+  assert.equal(tried.length, 2, "the counter rode the second prompt");
+  setPinPrompt(null);
+});
