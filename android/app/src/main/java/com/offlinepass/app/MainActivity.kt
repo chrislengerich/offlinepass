@@ -2525,7 +2525,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
                         // it as a QRFT loop; the extension's scan window
                         // restores it (same key, same keyId, no re-pair).
                         val recordJson = org.json.JSONObject()
-                            .put("type", "linuxpass-device")
+                            .put("type", DeviceRecord.PAYLOAD_TYPE)
                             .put("device", device.toJsonObject())
                             .toString()
                         screen = Screen.QrftPayload(recordJson)

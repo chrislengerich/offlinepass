@@ -125,7 +125,7 @@ async function renderVaultStubs() {
     vaultList.appendChild(row);
   }
 }
-document.getElementById("btn_pair").addEventListener("click", () => openWindow("pair.html"));
+document.getElementById("btn_pair").addEventListener("click", () => openWindow("scan.html?expect=pairing"));
 document.getElementById("btn_test").addEventListener("click", () => openWindow("selftest.html"));
 document.getElementById("lnk_docs").addEventListener("click", (e) => { e.preventDefault(); window.close(); });
 
