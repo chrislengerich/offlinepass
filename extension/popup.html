@@ -42,7 +42,10 @@
     <div id="vaultlist"></div>
   </div>
   <button id="btn_scan">Scan a paste (auto-fill)</button>
-  <button id="btn_pair" class="secondary">Pair a security key</button>
+  <div id="pairbtns" class="hidden">
+    <button id="btn_restore" class="secondary">Scan the phone's pairing QR (an existing setup)</button>
+    <button id="btn_pair" class="secondary">Pair a new key (the phone scans this)</button>
+  </div>
   <button id="btn_test" class="secondary">Run self-test</button>
   <div id="msg"></div>
   <a href="#" id="lnk_docs">docs/extension-protocol.md in the repo</a>

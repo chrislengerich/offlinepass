@@ -21,12 +21,20 @@ function applyMode() {
   document.getElementById("mode_full").classList.toggle("on", mode === "full");
   const vault = document.getElementById("vault");
   const scan = document.getElementById("btn_scan");
+  const pairbtns = document.getElementById("pairbtns");
   if (mode === "full") {
     vault.classList.remove("hidden");
     scan.classList.add("secondary");
+    pairbtns.classList.add("hidden");
   } else {
     vault.classList.add("hidden");
     scan.classList.remove("secondary");
+    // THE UNPAIRED PASTE = THE STATE 0: both pairing paths shown — the
+    // scan of the phone's existing record (the restore) or the new-key
+    // pairing (the credential creation + the phone's scan of the QR).
+    LpStore.devices().then((devices) => {
+      pairbtns.classList.toggle("hidden", devices.length > 0);
+    });
   }
 }
 
@@ -125,7 +133,8 @@ async function renderVaultStubs() {
     vaultList.appendChild(row);
   }
 }
-document.getElementById("btn_pair").addEventListener("click", () => openWindow("scan.html?expect=pairing"));
+document.getElementById("btn_restore").addEventListener("click", () => openWindow("scan.html?expect=pairing"));
+document.getElementById("btn_pair").addEventListener("click", () => openWindow("pair.html"));
 document.getElementById("btn_test").addEventListener("click", () => openWindow("selftest.html"));
 document.getElementById("lnk_docs").addEventListener("click", (e) => { e.preventDefault(); window.close(); });
 

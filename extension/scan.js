@@ -132,6 +132,19 @@ function handlePayload(name, text) {
     offerRestore(obj.device).catch((e) => { msgEl.textContent = "Restore failed: " + (e.message || e.name); });
     return;
   }
+  if (obj && obj.type === "offlinepass-bootstrap") {
+    // THE STATE 1 → FULL CONVERSION: the phone's config paste (the repo
+    // url + the fine-grained PAT) — stored for the full-mode gate's
+    // auto-setup (no user input: the popup re-opened picks it up).
+    chrome.storage.local.set({
+      bootstrapUrl: obj.url, bootstrapPat: obj.pat,
+    }).then(() => {
+      msgEl.textContent = "The bootstrap config received (" + obj.url + ") — " +
+        "reopen offlinepass to finish the full-mode setup.";
+      setTimeout(() => window.close(), 2500);
+    });
+    return;
+  }
   if (obj && obj.type === "offlinepass-ssh-pubkey") {
     showSshPubkey(obj).catch((e) => { msgEl.textContent = "SSH key display failed: " + (e.message || e.name); });
     return;
