@@ -48,7 +48,7 @@ function log(line) { msg.textContent = line; }
  *  WebUSB request prompt. */
 async function ensureCard() {
   const { OpenPgpCard } = await import("./card/openpgp.js");
-  const card = await OpenPgpCard.open();
+  const card = await OpenPgpCard.open(log);
   await card.select();
   return card;
 }
