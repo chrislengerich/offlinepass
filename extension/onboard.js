@@ -154,7 +154,7 @@ document.getElementById("btn_key").addEventListener("click", async (e) => {
   try {
     log("Chrome will ask for the USB device…");
     const { OpenPgpCard } = await import("./card/openpgp.js");
-    card = await OpenPgpCard.open();
+    card = await OpenPgpCard.open(log);
     await card.select();
     const ver = await card.version();
     document.getElementById("step2").classList.remove("active");
