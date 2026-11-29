@@ -110,9 +110,13 @@ if (expectPairing) {
   msgEl.textContent = PAIRING_INSTRUCTION;
 }
 if (expectOnboardConfig) {
-  msgEl.textContent = "Scan the bootstrap QR shown by the phone's " +
-    "offlinepass (the config item's Detail → Export QR, the plaintext toggle) — " +
-    "the wizard's repo + PAT fill themselves.";
+  msgEl.textContent = "Scan the bootstrap QR from the phone's offlinepass.\n" +
+    "The expected vault item:\n" +
+    "  Name: GitHub bootstrap (the name must start with this)\n" +
+    "  URLs: the repo remote — e.g. https://github.com/you/vault.git\n" +
+    "        (the https, the git@ssh, or the bare owner/repo form all work)\n" +
+    "  Password: the fine-grained PAT (the Contents read/write on that repo)\n" +
+    "(The phone: the item's Detail → Export QR with the plaintext toggle.)";
 }
 navigator.mediaDevices.getUserMedia({
   video: { facingMode: "user", width: { ideal: 1280 } },
