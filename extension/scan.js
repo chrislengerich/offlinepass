@@ -24,6 +24,16 @@ const targetTabId = (() => {
   return t == null ? null : parseInt(t, 10);
 })();
 
+// THE PAIRING-RESTORE MODE (?expect=pairing): the fresh paste-mode
+// computer scans the PHONE's pairing QR (the vault's stored record —
+// same key, same keyId, no credential dance) instead of creating a new
+// pairing. The instruction prefaces the camera; the scanned
+// offlinepass-device payload branches to offerRestore below.
+const expectPairing = new URLSearchParams(location.search).get("expect") === "pairing";
+const PAIRING_INSTRUCTION = "Scan the pairing QR shown by the phone's " +
+  "offlinepass (Setup → Devices → the record's QR) — same key, no " +
+  "re-pairing needed.";
+
 let done = false;
 let entries = [];   // {name, username, password, totpUri, urls}
 let stopTotp = null;
@@ -93,6 +103,11 @@ function scanLoop() {
   }
 }
 
+if (expectPairing) {
+  // THE PAIRING-RESTORE MODE: the instruction prefaces the camera (the
+  // phone shows the QR from its vault's stored record).
+  msgEl.textContent = PAIRING_INSTRUCTION;
+}
 navigator.mediaDevices.getUserMedia({
   video: { facingMode: "user", width: { ideal: 1280 } },
   audio: false,
