@@ -6,6 +6,7 @@
  * card = the software RSA recipient (the same harness the decrypt
  * contract uses); the assertions target the CONTRACTS, not the crypto.
  */
+globalThis.self = globalThis;
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rsaRecipient, fakeRsaCard, openpgp } from "./fakecard.mjs";

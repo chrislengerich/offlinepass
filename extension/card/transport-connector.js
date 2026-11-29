@@ -1,25 +1,38 @@
 /**
- * card/transport-connector.js — THE SMART CARD CONNECTOR TRANSPORT (the
- * ChromeOS route): talks to the Google-maintained Smart Card Connector
- * app (the PC/SC provider on ChromeOS) over the cross-extension
- * messaging, and exposes the SAME { xfrBlock(apdu) } interface the
- * WebUSB Ccid transport exposes — the OpenPGP APDU layer sits on
- * either, unchanged.
+ * card/transport-connector.js - THE SMART CARD CONNECTOR TRANSPORT (the
+ * ChromeOS route): rides the Google-maintained Smart Card Connector app
+ * (the PC/SC provider on ChromeOS) through Google's OFFICIAL client
+ * library (the vendored ES module - the maintained protocol
+ * implementation, replacing the hand-rolled wire client).
  *
- * THE WIRE (the Google's connector-app-api.md): the requests =
- * {type: "pcsc_lite_function_call::request", data: {request_id, payload:
- * {function_name, arguments}}}, the responses = the
- * pcsc_lite_function_call::response with the request_id + the payload
- * (the [return value, ...the out-args]) or the error string. The binary
- * data = the plain arrays of integers.
+ * The client API (docs/connector-app-api.md + the example app):
+ *   new GoogleSmartCard.PcscLiteClient.Context(CLIENT_TITLE, SERVER_APP_ID)
+ *   -> initialize() -> the onInitialized callback delivers the API object
+ *   whose methods are the Promise-based PC/SC-Lite calls, each resolving
+ *   to [return value, ...out-args].
  *
- * THE PC/SC SEQUENCE the open() performs: the establish-context → the
- * list-readers (the first reader) → the connect (the shared, the
- * T0|T1) → the card's transmit = SCardTransmit. The card state = held
- * until disconnect(). The Connector shows ITS OWN permission dialog on
- * the first contact from an unknown extension (once, remembered).
+ * Exposes the SAME { xfrBlock(apdu) } interface the WebUSB Ccid
+ * transport exposes - the OpenPGP APDU layer sits on either unchanged.
+ *
+ * THE UX: the Connector shows its own permission dialog on the first
+ * contact from an unknown extension (once, remembered - the documented
+ * behavior).
  */
+// THE LAZY LIB IMPORT: the closure-based client lib executes
+// browser-only top-level code (the self/navigator probes) - the static
+// import would break every node-harness test touching the card chain.
+// Loaded on the first use instead.
+let GoogleSmartCard = null;
+async function lib() {
+  if (!GoogleSmartCard) {
+    GoogleSmartCard = (await import("../lib/google-smart-card-client-library.js"))
+      .GoogleSmartCard;
+  }
+  return GoogleSmartCard;
+}
+
 export const CONNECTOR_APP_ID = "khpfeaanjngmcnplbdlpegiifgpfgdco";
+const CLIENT_TITLE = "offlinepass";
 
 const SCARD_SHARE_SHARED = 2;
 const SCARD_PROTOCOL_T0 = 1;
@@ -39,91 +52,94 @@ function pcscError(rv) {
   return names[rv] || ("0x" + (rv >>> 0).toString(16));
 }
 
+function parseReaders(raw) {
+  if (typeof raw === "string") {
+    return raw.split("\0").filter((r) => r.length > 0);
+  }
+  if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) {
+    return raw;
+  }
+  if (Array.isArray(raw)) {
+    return String.fromCharCode(...raw).split("\0").filter((r) => r.length > 0);
+  }
+  return [];
+}
+
 export class ConnectorTransport {
-  constructor(contextHandle = 0, cardHandle = 0, protocol = SCARD_PROTOCOL_ANY) {
-    this.contextHandle = contextHandle;
+  constructor(api, cardHandle, protocol) {
+    this.api = api;
     this.cardHandle = cardHandle;
     this.protocol = protocol;
-    this.nextRequestId = 1;
   }
 
   /** The card-layer interface: the APDU in, the response bytes out (the
-   *  trailing SW included — the OpenPgpCard's send() parses the SW
+   *  trailing SW included - the OpenPgpCard's send() parses the SW
    *  itself, the same contract the WebUSB Ccid's xfrBlock keeps). */
   async xfrBlock(apdu) {
     const recvBufferMax = 65536;
     const sendPci = this.protocol === SCARD_PROTOCOL_T1 ? SCARD_PCI_T1 : SCARD_PCI_T0;
-    const [rv, recvBuffer] = await this.call("SCardTransmit",
-      [this.cardHandle, sendPci, Array.from(apdu), recvBufferMax]);
+    const [rv, recvBuffer] = await this.api.SCardTransmit(
+      this.cardHandle, sendPci, Array.from(apdu), recvBufferMax);
     if (rv !== 0) throw new Error("SCardTransmit failed: " + pcscError(rv));
     return recvBuffer;
   }
 
-  /** The PC/SC call over the messaging: the request → the matched
-   *  response (the request_id). The payload = the [rv, ...outArgs]. */
-  async call(functionName, args) {
-    const requestId = this.nextRequestId++;
-    const message = {
-      type: "pcsc_lite_function_call::request",
-      data: {
-        request_id: requestId,
-        payload: { function_name: functionName, arguments: args },
-      },
-    };
-    const response = await chrome.runtime.sendMessage(CONNECTOR_APP_ID, message);
-    if (!response || response.type !== "pcsc_lite_function_call::response")
-      throw new Error("the Connector's malformed response: " + JSON.stringify(response));
-    if (response.data.request_id !== requestId)
-      throw new Error("the Connector's response id mismatch");
-    if ("error" in response.data)
-      throw new Error("the Connector's error: " + response.data.error);
-    return response.data.payload;
-  }
-
   async disconnect() {
     try {
-      await this.call("SCardDisconnect", [this.cardHandle, SCARD_LEAVE_CARD]);
-      await this.call("SCardReleaseContext", [this.contextHandle]);
+      await this.api.SCardDisconnect(this.cardHandle, SCARD_LEAVE_CARD);
+      await this.api.SCardReleaseContext(this.contextHandle);
     } catch (e) { /* the cleanup is best-effort */ }
   }
 }
 
-/** The availability probe: is the Connector app installed and alive?
- *  (the ping round-trip — no PC/SC state touched). */
+/** The availability probe: the Connector's presence (the Context's
+ *  initialization against a short timeout - no PC/SC state touched on
+ *  the failure path). */
 export async function connectorAvailable() {
   try {
-    const pong = await Promise.race([
-      chrome.runtime.sendMessage(CONNECTOR_APP_ID, { type: "ping", data: {} }),
-      new Promise((res) => setTimeout(() => res(null), 1500)),
+    return await Promise.race([
+      new Promise((resolve) => {
+        try {
+          const context = new GoogleSmartCard.PcscLiteClient.Context(
+            CLIENT_TITLE, CONNECTOR_APP_ID);
+          context.addOnInitializedCallback(() => resolve(true));
+          context.addOnDisposeCallback(() => resolve(false));
+          context.initialize();
+        } catch (e) { resolve(false); }
+      }),
+      new Promise((res) => setTimeout(() => res(false), 3000)),
     ]);
-    return !!(pong && pong.type === "pong");
   } catch (e) { return false; }
 }
 
-/** The open: the context → the reader → the card handle. Throws the
- *  NAMED errors when the Connector's absent or no reader holds a card. */
+/** The open: the Connector's client context -> the PC/SC sequence: the
+ *  establish-context -> the readers -> the card handle. Throws the NAMED
+ *  errors when the Connector's absent or no reader holds a card. */
 export async function open(log = () => {}) {
-  if (!(await connectorAvailable()))
-    throw new Error("the Smart Card Connector app is not installed (or not " +
-      "responding) — install it from the Chrome Web Store for the ChromeOS " +
-      "smartcard access");
-  const transport = new ConnectorTransport();
-  const [ctxRv, contextHandle] = await transport.call("SCardEstablishContext", [0]);
+  log("connecting to the Smart Card Connector app...");
+  const api = await new Promise((resolve, reject) => {
+    const context = new GoogleSmartCard.PcscLiteClient.Context(
+      CLIENT_TITLE, CONNECTOR_APP_ID);
+    context.addOnInitializedCallback((api) => resolve(api));
+    context.addOnDisposeCallback(() =>
+      reject(new Error("the Connector connection was disposed - the app " +
+        "is missing, stopped, or declined our permission")));
+    context.initialize();
+  });
+  log("the Connector connected - establishing the PC/SC context...");
+  const [ctxRv, contextHandle] = await api.SCardEstablishContext(0);
   if (ctxRv !== 0) throw new Error("SCardEstablishContext failed: " + pcscError(ctxRv));
-  transport.contextHandle = contextHandle;
-  const [listRv, readersBlob] = await transport.call("SCardListReaders", [contextHandle, null]);
+  log("listing the readers...");
+  const [listRv, readersRaw] = await api.SCardListReaders(contextHandle, null);
   if (listRv !== 0) throw new Error("no readers: " + pcscError(listRv));
-  // The readers blob = the multi-sz (the null-separated, the null-terminated).
-  const readers = String.fromCharCode(...readersBlob)
-    .split("\0").filter((r) => r.length > 0);
+  const readers = parseReaders(readersRaw);
   if (!readers.length) throw new Error("no readers configured in the Connector");
-  log(`the readers: ${readers.join(", ")}`);
+  log("the readers: " + readers.join(", "));
   const reader = readers[0];
-  const [connRv, cardHandle, activeProtocol] = await transport.call("SCardConnect",
-    [contextHandle, reader, SCARD_SHARE_SHARED, SCARD_PROTOCOL_ANY]);
-  if (connRv !== 0) throw new Error(`SCardConnect(${reader}) failed: ` + pcscError(connRv));
-  transport.cardHandle = cardHandle;
-  transport.protocol = activeProtocol;
-  log(`connected: ${reader} (the protocol ${activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0"})`);
-  return transport;
+  const [connRv, cardHandle, activeProtocol] = await api.SCardConnect(
+    contextHandle, reader, SCARD_SHARE_SHARED, SCARD_PROTOCOL_ANY);
+  if (connRv !== 0) throw new Error("SCardConnect(" + reader + ") failed: " + pcscError(connRv));
+  log("connected: " + reader + " (the protocol " +
+    (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
+  return new ConnectorTransport(api, cardHandle, activeProtocol);
 }
