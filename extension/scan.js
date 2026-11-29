@@ -401,20 +401,19 @@ async function offerRestore(device) {
   }
   const existing = await LpStore.byKeyId(device.keyId);
   const identical = existing && existing.wrapped && existing.wrapped.ct === device.wrapped.ct;
-  msgEl.textContent = "Pairing record for \"" + (device.name || "security key") +
-    "\" (key " + device.keyId + ")." +
-    (identical ? " Already paired here — nothing to do." : "");
-  if (identical) return;
-  const btn = document.createElement("button");
-  btn.textContent = existing ? "Replace existing record" : "Restore pairing on this browser";
-  btn.addEventListener("click", async () => {
-    btn.disabled = true;
-    await LpStore.addDevice(device);
-    msgEl.textContent = "Restored \"" + device.name + "\" — pastes to key " + device.keyId +
-      " work on this browser now (touch the key to decrypt).";
-    setTimeout(() => window.close(), 1500);
-  });
-  entriesEl.append(btn);
+  if (identical) {
+    msgEl.textContent = "Pairing record for \"" + (device.name || "security key") +
+      "\" (key " + device.keyId + ") — already paired here, nothing to do.";
+    return;
+  }
+  // THE AUTO-CREATE (no confirm button — the scanned record is public
+  // data: the credential id + the WRAPPED seed, useless without the
+  // key's own credential touch): store and declare ready.
+  await LpStore.addDevice(device);
+  msgEl.textContent = (existing ? "Replaced" : "Restored") + " \"" +
+    (device.name || "security key") + "\" (key " + device.keyId + ") — " +
+    "pastes to this key work on this browser now (touch the key to decrypt).";
+  setTimeout(() => window.close(), 2500);
 }
 
 // ---- fill UI (shown only when nothing matched) ------------------------------
