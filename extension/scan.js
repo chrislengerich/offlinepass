@@ -128,7 +128,11 @@ function handlePayload(name, text) {
   try { obj = JSON.parse(text); } catch (e) {
     msgEl.textContent = "Payload is not JSON: " + e.message; return;
   }
-  if (obj && obj.type === "offlinepass-device") {
+  // THE PAIRING RECORD, BOTH ERAS: the current app emits
+  // "offlinepass-device"; the 0.10.9-era app emitted "linuxpass-device"
+  // (the project's old name, hardcoded in its show-QR path). Accept
+  // both — the fresh computer restores against either phone version.
+  if (obj && (obj.type === "offlinepass-device" || obj.type === "linuxpass-device")) {
     offerRestore(obj.device).catch((e) => { msgEl.textContent = "Restore failed: " + (e.message || e.name); });
     return;
   }
