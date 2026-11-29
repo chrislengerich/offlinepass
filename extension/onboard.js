@@ -33,6 +33,26 @@ chrome.storage.local.get("url", (v) => {
   document.getElementById("url").value = v.url || REPO_DEFAULT;
 });
 
+// THE SCAN OPTION: the phone exports the bootstrap item's QR (the
+// plaintext Proton JSON — the fine-grained PAT, the user's scoped
+// risk) → the scan window stores the config → the fields fill
+// themselves (the event-driven — no polling).
+document.getElementById("btn_scan_config").addEventListener("click", () => {
+  const q = tabId != null ? "?tab=" + tabId + "&" : "?";
+  chrome.windows.create({ url: "scan.html" + q + "expect=onboard-config",
+    type: "normal", width: 560, height: 720, focused: true });
+  log("Scanning… the wizard fills when the phone's QR lands.");
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.bootstrapUrl && changes.bootstrapUrl.newValue) {
+    document.getElementById("url").value = changes.bootstrapUrl.newValue;
+    document.getElementById("pat").value = changes.bootstrapPat?.newValue || "";
+    document.getElementById("step1").classList.add("active");
+    log("The config scanned — review and click Clone.", true);
+  }
+});
+
 let card = null;
 let done = false;
 

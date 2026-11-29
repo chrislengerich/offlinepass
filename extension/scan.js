@@ -30,6 +30,7 @@ const targetTabId = (() => {
 // pairing. The instruction prefaces the camera; the scanned
 // offlinepass-device payload branches to offerRestore below.
 const expectPairing = new URLSearchParams(location.search).get("expect") === "pairing";
+const expectOnboardConfig = new URLSearchParams(location.search).get("expect") === "onboard-config";
 const PAIRING_INSTRUCTION = "Scan the pairing QR shown by the phone's " +
   "offlinepass (Setup → Devices → the record's QR) — same key, no " +
   "re-pairing needed.";
@@ -108,6 +109,11 @@ if (expectPairing) {
   // phone shows the QR from its vault's stored record).
   msgEl.textContent = PAIRING_INSTRUCTION;
 }
+if (expectOnboardConfig) {
+  msgEl.textContent = "Scan the bootstrap QR shown by the phone's " +
+    "offlinepass (the config item's Detail → Export QR, the plaintext toggle) — " +
+    "the wizard's repo + PAT fill themselves.";
+}
 navigator.mediaDevices.getUserMedia({
   video: { facingMode: "user", width: { ideal: 1280 } },
   audio: false,
@@ -166,6 +172,29 @@ function handlePayload(name, text) {
     return;
   }
   msgEl.textContent = "Received \"" + name + "\" (plain QRFT paste).";
+  // THE ONBOARD-CONFIG MODE: the wizard's step 1 scans the phone's
+  // bootstrap item (the PLAINTEXT export — the fine-grained PAT, the
+  // user's scoped risk) — the config stored for the onboarding's
+  // fields; the fill path skipped.
+  if (expectOnboardConfig) {
+    const boot = items.find((it) =>
+      (it.name || "").startsWith("GitHub bootstrap") && it.password);
+    if (!boot) {
+      msgEl.textContent = "No bootstrap item in this paste — the item to " +
+        "scan is the one named 'GitHub bootstrap' (the phone's Detail → Export QR).";
+      return;
+    }
+    const remote = (boot.urls || [])[0] || "";
+    if (!remote) {
+      msgEl.textContent = "The bootstrap item carries no repo url."; return;
+    }
+    chrome.storage.local.set({ bootstrapUrl: remote, bootstrapPat: boot.password })
+      .then(() => {
+        msgEl.textContent = "The bootstrap config received (" + remote + ") — " +
+          "the setup wizard filled itself. Close this and continue.";
+      });
+    return;
+  }
   deliver(items);
 }
 
