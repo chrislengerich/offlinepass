@@ -206,7 +206,24 @@ async function prepareDecrypt(text) {
   try {
     const plain = await LpWrap.unwrapPaste(match, text);
     msgEl.textContent = "Decrypted (key " + match.name + ").";
-    deliver(parseProtonItems(JSON.parse(plain)));
+    const items = parseProtonItems(JSON.parse(plain));
+    // THE BOOTSTRAP DETECTION (the unwrapped-entry level — the config
+    // item travels as a WRAPPED entry like any paste): an item named
+    // with the bootstrap marker carries the full-mode config (the
+    // urls[0] = the repo remote, the password = the fine-grained PAT).
+    // It configures and NEVER fills.
+    const bootstrap = items.find((it) =>
+      (it.name || "").startsWith("GitHub bootstrap") && it.password);
+    if (bootstrap) {
+      const remote = (bootstrap.urls || [])[0] || "";
+      if (!remote) { msgEl.textContent = "The bootstrap item carries no repo url."; return; }
+      await chrome.storage.local.set({ bootstrapUrl: remote, bootstrapPat: bootstrap.password });
+      msgEl.textContent = "The bootstrap config received (" + remote + ") — " +
+        "reopen offlinepass to finish the full-mode setup.";
+      setTimeout(() => window.close(), 3000);
+      return;
+    }
+    deliver(items);
   } catch (e) {
     msgEl.textContent = "Decrypt failed: " + (e.message || e.name);
   }
