@@ -2729,6 +2729,17 @@ object VaultSession {
     fun simpleLoginApiKey(): String? =
         simpleLoginItem()?.password?.takeIf { it.isNotBlank() }
 
+    /** THE EXTENSION BOOTSTRAP ITEM: the vault item carrying the
+     *  full-mode extension's config (the name = the marker "GitHub
+     *  bootstrap", the urls[0] = the repo remote, the password = the
+     *  fine-grained PAT). Card-sealed and synced like anything else —
+     *  the phone sends it to a fresh computer as a paste, the extension
+     *  auto-configures from it (the state 1 → the full conversion). */
+    const val BOOTSTRAP_MARKER = "GitHub bootstrap"
+    fun bootstrapItem(): ProtonItem? = loadedEnvelope?.items?.firstOrNull {
+        it.name.startsWith(BOOTSTRAP_MARKER)
+    }
+
     /** THE API KEY, GATED: the full-session key when present; otherwise
      *  the SL item's SINGLE unseal (one screen-lock prompt, or the still-
      *  open 60s window) — never the batch. The item-page ops (the status

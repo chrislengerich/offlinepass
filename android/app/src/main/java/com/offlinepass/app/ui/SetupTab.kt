@@ -73,10 +73,13 @@ fun SetupTabScreen(
     onExportTempUsb: () -> Unit = {},
     onExportTempQrft: () -> Unit = {},
     onLinkSimpleLogin: (apiKey: String) -> Unit = {},
+    onLinkBootstrap: (remote: String, pat: String) -> Unit = { _, _ -> },
+    bootstrapLinked: Boolean = false,
 ) {
     val cfg = VaultSession.config()
     var deviceNameDialog by remember { mutableStateOf<String?>(null) }
     var showSlLink by remember { mutableStateOf(false) }
+    var showBootstrap by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     if (showSlLink) {
         // THE SL LINK DIALOG: the pasted api key (+ the optional email)
@@ -114,7 +117,51 @@ fun SetupTabScreen(
             dismissButton = {
                 TextButton(onClick = { showSlLink = false }) { Text("Cancel") }
             })
+    }    // THE EXTENSION BOOTSTRAP (the full mode's config transfer): the
+    // repo remote + the fine-grained PAT as a vault item (card-sealed,
+    // synced) — the phone sends it to a fresh computer as a paste and
+    // the extension auto-configures from it (the state 1 → full).
+    if (bootstrapLinked) Text(
+        "The extension bootstrap: set (the config item is in the vault — " +
+        "a fresh computer scans it via the paste flow).",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    TextButton(onClick = { showBootstrap = true }) {
+        Text(if (bootstrapLinked) "Update the extension bootstrap" else
+            "Set the extension bootstrap (the repo + the PAT)")
     }
+    if (showBootstrap) {
+        var bRemote by remember { mutableStateOf("") }
+        var bPat by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showBootstrap = false },
+            title = { Text("The extension bootstrap") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("The repo remote (https://github.com/you/vault.git) and " +
+                        "the fine-grained PAT (the Contents R/W on this repo). " +
+                        "Stored as a vault item — a fresh computer scans it via " +
+                        "the paste flow and auto-configures.",
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = bRemote, onValueChange = { bRemote = it },
+                        label = { Text("The repo remote") }, singleLine = true)
+                    OutlinedTextField(value = bPat, onValueChange = { bPat = it },
+                        label = { Text("The fine-grained PAT") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBootstrap = false
+                    if (bRemote.isNotBlank() && bPat.isNotBlank())
+                        onLinkBootstrap(bRemote.trim(), bPat.trim())
+                }, enabled = bRemote.isNotBlank() && bPat.isNotBlank()) {
+                    Text("Save to the vault")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBootstrap = false }) { Text("Cancel") }
+            })
+    }
+
     deviceNameDialog?.let { pre ->
         var nameInput by androidx.compose.runtime.remember(pre) {
             androidx.compose.runtime.mutableStateOf(pre)

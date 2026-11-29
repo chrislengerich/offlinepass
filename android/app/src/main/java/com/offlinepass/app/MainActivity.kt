@@ -392,6 +392,33 @@ class MainActivity : androidx.activity.ComponentActivity() {
     }
 
 
+    /** THE EXTENSION BOOTSTRAP LINK: the repo remote + the fine-grained
+     *  PAT as the marker vault item (card-sealed, synced) — a fresh
+     *  computer scans it via the paste flow and auto-configures the
+     *  full mode from it. The relink = the update in place (the same
+     *  marker name). */
+    private suspend fun linkBootstrap(remote: String, pat: String) {
+        status = "Storing the extension bootstrap config…"
+        val marker = VaultSession.BOOTSTRAP_MARKER
+        val item = ProtonItem(
+            name = marker,
+            urls = listOf(remote),
+            password = pat,
+            note = "Created via offlinepass (the full-mode extension bootstrap)")
+        val items = ((VaultSession.state as? VaultSession.State.Unlocked)?.items
+            ?: emptyList()).toMutableList()
+        val existing = items.indexOfFirst { it.name.startsWith(marker) }
+        if (existing >= 0) item.itemUuid = items[existing].itemUuid
+        items.removeAll { it.name.startsWith(marker) }
+        items.add(item)
+        when (saveLoop(items)) {
+            VaultSession.Result.Success ->
+                status = "The extension bootstrap stored — a fresh computer " +
+                    "scans it via the paste flow."
+            else -> status = "The bootstrap store failed — try again."
+        }
+    }
+
     private suspend fun saveLoop(
         items: List<ProtonItem>,
         editedUuid: String? = null
@@ -2631,6 +2658,10 @@ class MainActivity : androidx.activity.ComponentActivity() {
                     onLinkSimpleLogin = { apiKey ->
                         linkSimpleLogin(apiKey)
                     },
+                    onLinkBootstrap = { remote, pat ->
+                        lifecycleScope.launch { linkBootstrap(remote, pat) }
+                    },
+                    bootstrapLinked = VaultSession.bootstrapItem() != null,
                     deviceCredentialReady = VaultSession.isDeviceCredentialReady() == 0,
                     onEnrollScreenlock = {
                         lifecycleScope.launch { status = VaultSession.enrollScreenlockSigning(this@MainActivity) }
