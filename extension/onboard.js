@@ -41,7 +41,9 @@ document.getElementById("btn_scan_config").addEventListener("click", () => {
   const q = tabId != null ? "?tab=" + tabId + "&" : "?";
   chrome.windows.create({ url: "scan.html" + q + "expect=onboard-config",
     type: "normal", width: 560, height: 720, focused: true });
-  log("Scanning… the wizard fills when the phone's QR lands.");
+  log("Scanning… the wizard fills when the phone's QR lands.<br>" +
+    "The expected item: Name = 'GitHub bootstrap…', URLs = the repo " +
+    "remote, Password = the fine-grained PAT.");
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
