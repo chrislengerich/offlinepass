@@ -13,7 +13,7 @@
  * The extended-length APDUs: the PSO:DEC for RSA-4096 = the 512-byte
  * command — the 3-byte extended header (0xC3-style lengths).
  */
-import { Ccid } from "./ccid.js";
+import { openTransport } from "./transport.js";
 
 const OPENPGP_AID = [0xa0, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00];
 
@@ -26,7 +26,7 @@ let pinPromptHook = null;
 export function setPinPrompt(fn) { pinPromptHook = fn; }
 
 export class OpenPgpCard {
-  static async open() { return new OpenPgpCard(await Ccid.open()); }
+  static async open(log) { return new OpenPgpCard(await openTransport(log)); }
 
   constructor(ccid) { this.ccid = ccid; }
 
