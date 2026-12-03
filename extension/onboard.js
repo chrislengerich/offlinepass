@@ -16,7 +16,26 @@ import { sealStore, sealPat, saveStore } from "./lib/sealstore.js";
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
 // verification (the card remembers it per plug-session) — the prompt =
 // the MVP dialog; the nicer inline input = a later polish.
-import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
+import { setPinPrompt, setCardDebug, setTouchPrompt } from "./card/openpgp.js";
+
+// THE TOUCH INTERSTITIAL: the same overlay as the popup's — the card's
+// touch policy makes the PSO:DEC blink-and-wait during the sync's
+// decrypts, and the user should know what the LED is asking for.
+setTouchPrompt((on) => {
+  let el = document.getElementById("touchOverlay");
+  if (on && !el) {
+    el = document.createElement("div");
+    el.id = "touchOverlay";
+    el.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;" +
+      "display:flex;flex-direction:column;align-items:center;" +
+      "justify-content:center;text-align:center;";
+    el.innerHTML =
+      '<div style="font-size:1.6rem;font-weight:700;color:#fff;">TOUCH THE KEY</div>' +
+      '<div style="margin-top:10px;color:#bbb;">the LED is blinking — the card awaits your touch</div>';
+    document.body.append(el);
+  } else if (!on && el) el.remove();
+});
 import { setReaderPickHook } from "./card/transport-connector.js";
 
 // THE FLOWS' RELEASE: unlike the popup (the visibility's = its exit),
