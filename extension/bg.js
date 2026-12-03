@@ -37,7 +37,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       return import("./card/transport-connector.js")
         .then((m) => m.setConnectorEnabled(false))
-        .then(() => chrome.storage.local.remove("pinVerifiedSerial"))
         .then(() => sendResponse({ ok: true }));
     }).catch(() => {
       try { sendResponse({ ok: false }); } catch (e) { /* the channel's gone */ }
