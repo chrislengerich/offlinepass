@@ -142,7 +142,7 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
   try {
     onLog("pulling the remote's head (fast-forward)…");
     await git.pull({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir,
-      ref: "main", fastForwardOnly: true,
+      ref: "main", fastForwardOnly: true, author,
       onAuth: () => ({ username: "x", password: token }) });
     onLog("the local branch is at the remote's head");
   } catch (e) {
