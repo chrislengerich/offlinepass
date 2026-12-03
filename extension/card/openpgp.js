@@ -229,28 +229,8 @@ export class OpenPgpCard {
     await this.send(new Uint8Array([
       0x00, 0x20, 0x00, 0x82, pinBlock.length, ...pinBlock]));
   }
-  /** The card's serial (the walk's 4F fingerprint — the Connector
-   *  transport carries it; the WebUSB's stays null). The verified-
-   *  session memory keys on it. */
-  get serial() { return (this.ccid && this.ccid.serial) || null; }
-
   async ensureDecVerified() {
     if (this.__pw1Verified) return true;
-    // THE VERIFIED-SESSION MEMORY (the storage's, serial-keyed): the
-    // card's PW1 verification lives from the verify until the card's
-    // power cycle — the plug-session. If this same serial verified in
-    // an earlier surface of the same plug-session, skip the prompt
-    // window entirely (the user's gate: "we know when we're asking").
-    // Stale after a re-plug self-heals: the PSO:DEC then answers the
-    // not-authorized status and the prompt happens normally — no PIN
-    // attempt is burned by a wrong guess, the flag only chose to ask.
-    if (this.serial && typeof chrome !== "undefined" && chrome.storage) {
-      const { pinVerifiedSerial } = await chrome.storage.local.get("pinVerifiedSerial");
-      if (pinVerifiedSerial === this.serial) {
-        this.__pw1Verified = true;
-        return true;
-      }
-    }
     // THE SESSION'S BURN-GUARD: one prompt-cycle per PLUG-SESSION. A
     // failed verify leaves the counter at its post-burn value — further
     // guesses in the same session = the lock (the measured: ALL the
@@ -264,13 +244,6 @@ export class OpenPgpCard {
     try {
       await this.verifyPin(pin);
       this.__pw1Verified = true;
-      // THE MEMORY'S WRITE: the verify's success = the serial rides the
-      // storage — the next surface of this plug-session skips the
-      // prompt window.
-      if (this.serial && typeof chrome !== "undefined" && chrome.storage) {
-        try { await chrome.storage.local.set({ pinVerifiedSerial: this.serial }); }
-        catch (e) { /* the memory's best-effort */ }
-      }
       return true;
     } catch (e) {
       if (e.sw && (e.sw & 0xff00) === 0x6300 && (e.sw & 0xff) === 0) {

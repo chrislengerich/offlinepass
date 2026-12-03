@@ -130,13 +130,14 @@ function unwrap(result, name) {
 }
 
 export class ConnectorTransport {
-  constructor(api, cardHandle, protocol, contextHandle, sendPciT0, sendPciT1) {
+  constructor(api, cardHandle, protocol, contextHandle, sendPciT0, sendPciT1, context) {
     this.api = api;
     this.cardHandle = cardHandle;
     this.protocol = protocol;
     this.contextHandle = contextHandle;
     this.sendPciT0 = sendPciT0;
     this.sendPciT1 = sendPciT1;
+    this.context = context;
   }
 
   /** The card-layer interface: the APDU in, the response bytes out (the
@@ -164,6 +165,15 @@ export class ConnectorTransport {
     try {
       await this.api.SCardDisconnect(this.cardHandle, SCARD_LEAVE_CARD);
       await this.api.SCardReleaseContext(this.contextHandle);
+    } catch (e) { /* the cleanup is best-effort */ }
+    // THE CONTEXT'S DISPOSE: the messaging port (and the library's log
+    // channel riding it) closes with it — no posts to a dead port after
+    // the Connector's release (the measured error family: "Failed to
+    // post message: Attempting to use a disconnected port object").
+    try {
+      if (this.context && typeof this.context.dispose === "function") {
+        this.context.dispose();
+      }
     } catch (e) { /* the cleanup is best-effort */ }
   }
 }
@@ -219,14 +229,19 @@ export async function open(log = () => {}) {
   const GSC = await lib();
   log("the client library loaded via " +
     (GSC === globalThis.GoogleSmartCard ? "globalThis" : "the module export"));
+  const context = new GSC.PcscLiteClient.Context(
+    CLIENT_TITLE, CONNECTOR_APP_ID);
   const api = await new Promise((resolve, reject) => {
-    const context = new GSC.PcscLiteClient.Context(
-      CLIENT_TITLE, CONNECTOR_APP_ID);
     context.addOnInitializedCallback((api) => resolve(api));
     context.addOnDisposeCallback(() =>
       reject(new Error("the Connector connection was disposed - the app " +
         "is missing, stopped, or declined our permission")));
     context.initialize();
+  }).catch((e) => {
+    // THE INIT'S FAIL = THE ORPHANED PORT: dispose the context so the
+    // library's log channel doesn't post to a dead port forever.
+    try { context.dispose(); } catch (e2) { /* the cleanup */ }
+    throw e;
   });
   log("the Connector connected - establishing the PC/SC context...");
   const contextHandle = unwrap(
@@ -414,5 +429,5 @@ export async function open(log = () => {}) {
   }
   return new ConnectorTransport(
     api, pick.cardHandle, pick.activeProtocol, contextHandle,
-    API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
+    API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1, context);
 }
