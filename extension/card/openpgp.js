@@ -222,24 +222,82 @@ export class OpenPgpCard {
     }
     return false;
   }
+  /** The composite 6E (the application related data): the chunked
+   *  read, the TLV walk, the children mapped. THE YUBIKEY'S FIRMWARE
+   *  GAP: the individual DO reads (the C0/C5/7F49) are refused with
+   *  0x6B00 in every encoding while the composite serves them all
+   *  (the measured) — gpg's scdaemon works around it the same way. */
+  async compositeDo() {
+    const resp = await this.send(new Uint8Array([0x00, 0xca, 0x00, 0x6e, 0x00]));
+    if (resp[0] !== 0x6e) throw new Error("the composite 6E came back unshaped");
+    const len = (resp[2] << 8) | resp[3];
+    const body = resp.slice(4, 4 + len);
+    const out = {};
+    const walk = (src, into) => {
+      let p = 0;
+      while (p + 2 <= src.length) {
+        let tag = src[p++];
+        if ((tag & 0x1f) === 0x1f) tag = (tag << 8) | src[p++];
+        let len = src[p++];
+        if (len & 0x80) {
+          const n = len & 0x7f; len = 0;
+          for (let i = 0; i < n; i++) len = (len << 8) | src[p++];
+        }
+        const val = src.slice(p, p + len); p += len;
+        if (tag === 0x73) walk(val, into); // the discretionary's children
+        else into[tag.toString(16)] = val;
+      }
+    };
+    walk(body, out);
+    return out;
+  }
+
   /** The DEC slot's public key (the DO 0x7F49): the TLV parse → the
    *  modulus (the 0x81 tag) for the RSA's zero-padding, and the key
-   *  type. The read = unauthenticated (no PIN). */
+   *  type. The read = unauthenticated (no PIN). THE FALLBACK: the
+   *  YubiKey's firmware refuses the individual 7F49 (the measured) —
+   *  the composite's C2 (the DEC's algorithm attributes) then names
+   *  the RSA's modulus bits (the decrypt's flow needs the LENGTH
+   *  only — the PSO:DEC's padding — not the modulus value), and the
+   *  exponent's bits (17 = e=65537, the YubiKey's fixed). */
   async decPublicKey() {
-    const dof = await this.getData(0x7f, 0x49, 0);
-    // The TLV walk: the 0x81 = the modulus, the 0x82 = the exponent.
-    let p = 0;
-    let modulus = null, exponent = null, isEcdh = false;
-    while (p + 2 <= dof.length) {
-      const tag = dof[p]; const len = dof[p + 1]; p += 2;
-      const val = dof.slice(p, p + len); p += len;
-      if (tag === 0x81) modulus = val;
-      if (tag === 0x82) exponent = val;
-      if (tag === 0x86) { isEcdh = true; modulus = val; }
+    try {
+      const dof = await this.getData(0x7f, 0x49, 0);
+      // The TLV walk: the 0x81 = the modulus, the 0x82 = the exponent.
+      let p = 0;
+      let modulus = null, exponent = null, isEcdh = false;
+      while (p + 2 <= dof.length) {
+        const tag = dof[p]; const len = dof[p + 1]; p += 2;
+        const val = dof.slice(p, p + len); p += len;
+        if (tag === 0x81) modulus = val;
+        if (tag === 0x82) exponent = val;
+        if (tag === 0x86) { isEcdh = true; modulus = val; }
+      }
+      if (isEcdh) return { rsa: false, pointLen: modulus.length };
+      if (!modulus) throw new Error("the DEC DO carries no modulus");
+      return { rsa: true, modulusLen: modulus.length, exponent };
+    } catch (e) {
+      const d = await this.compositeDo();
+      const c5 = d["c5"];
+      const c2 = d["c2"];
+      if (!c5 || c5.slice(20, 40).every((b) => b === 0)) {
+        throw new Error(
+          "the DEC slot holds no key — the composite's C5 shows no DEC " +
+          "fingerprint (the direct 7F49 read also failed: " + e.message + ")");
+      }
+      if (!c2 || c2[0] !== 1) {
+        throw new Error(
+          "the DEC key is present (the fingerprint) but the algorithm " +
+          "attributes aren't RSA — this flow needs RSA (the cause: " +
+          e.message + ")");
+      }
+      const bits = (c2[1] << 8) | c2[2];
+      const eBits = (c2[3] << 8) | c2[4];
+      const exponent = eBits === 17 ? [0x01, 0x00, 0x01] : null;
+      return {
+        rsa: true, modulusLen: bits / 8, exponent, fromComposite: true,
+      };
     }
-    if (isEcdh) return { rsa: false, pointLen: modulus.length };
-    if (!modulus) throw new Error("the DEC DO carries no modulus");
-    return { rsa: true, modulusLen: modulus.length, exponent };
   }
 
   /** The PSO:DEC. The algorithm is read from the DEC slot's public key:
