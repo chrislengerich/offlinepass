@@ -21,7 +21,7 @@ import { createSession } from "./lib/sealsession.js";
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
 // verification (the card remembers it per plug-session) — the prompt =
 // the MVP dialog; the nicer inline input = a later polish.
-import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
+import { setPinPrompt, setCardDebug, setTouchPrompt } from "./card/openpgp.js";
 import { setReaderPickHook } from "./card/transport-connector.js";
 
 // THE EXIT RELEASE: the popup's death races any direct call — the
@@ -32,6 +32,25 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     chrome.runtime.sendMessage({ type: "release-card" }).catch(() => {});
   }
+});
+
+// THE TOUCH INTERSTITIAL: the card's touch policy makes the PSO:DEC
+// blink-and-wait — the overlay tells the user what the LED is asking
+// for. Non-modal: the touch is physical, no click needed.
+setTouchPrompt((on) => {
+  let el = document.getElementById("touchOverlay");
+  if (on && !el) {
+    el = document.createElement("div");
+    el.id = "touchOverlay";
+    el.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;" +
+      "display:flex;flex-direction:column;align-items:center;" +
+      "justify-content:center;text-align:center;";
+    el.innerHTML =
+      '<div style="font-size:1.6rem;font-weight:700;color:#fff;">TOUCH THE KEY</div>' +
+      '<div style="margin-top:10px;color:#bbb;">the LED is blinking — the card awaits your touch</div>';
+    document.body.append(el);
+  } else if (!on && el) el.remove();
 });
 
 // THE SETTING'S TOGGLE: the storage's autoReleaseCard (the default on
