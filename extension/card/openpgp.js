@@ -342,10 +342,16 @@ export class OpenPgpCard {
    *  response = the decrypted session data (the shape differences
    *  between the applets handled by the caller, as on Android). */
   async psodec(ciphertext, decPublicKey) {
+    // The PKESK's MPI field = [the 2-byte bit-length][the MPI bytes] —
+    // the card's PSO:DEC takes the BARE MPI (the RSA's = the zero-padded
+    // block, the ECDH's = the bare point) — the prefix is stripped here
+    // (the measured: the un-stripped 514-byte field overflowed the
+    // RSA-4096's 512-byte pad with "offset is out of bounds").
+    const mpi = ciphertext.slice(2);
     const isRsa = decPublicKey.rsa;
     const body = isRsa
-      ? zeroPad(ciphertext, decPublicKey.modulusLen)
-      : ciphertext;
+      ? zeroPad(mpi, decPublicKey.modulusLen)
+      : mpi;
     // THE RSA'S LARGE-COMMAND LADDER: the applet rejected the extended
     // case 4E (the 522-byte frame = the measured 0x6700 twice — with
     // the 65536-Le and the specific Le) — the remaining ISO mechanisms
