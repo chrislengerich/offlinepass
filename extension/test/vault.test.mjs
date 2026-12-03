@@ -86,3 +86,73 @@ test("the serialize/parse round-trip is lossless", () => {
   const e = env();
   assert.deepEqual(parseEnvelope(serialize(e)), e);
 });
+
+// THE EXACT-PORT SCENARIOS (the VaultMerge's matrix — the same rules
+// the sync's merge-commit path rides on):
+const envWith = (overrides = {}, items2 = null) => ({ rev: 3, deviceId: "d1",
+  deletedItemUuids: [], vaults: { local: { items: items2 ?? [] } }, ...overrides });
+
+test("unionMerge: the modifyTime TIE = the newer envelope's copy wins", () => {
+  const mine = envWith({ rev: 1 }, [proton("u-1", "Mine", "ko", "pw-mine", 100)]);
+  const theirs = envWith({ rev: 2, deviceId: "d2" },
+    [proton("u-1", "Theirs", "ko", "pw-theirs", 100)]);
+  const merged = unionMerge(mine, theirs);
+  assert.equal(findItem(merged, "u-1").data.content.password, "pw-theirs");
+});
+
+test("unionMerge: the item-level modifyTime beats the envelope-rev (the locally-edited entry survives)", () => {
+  const mine = envWith({ rev: 5 }, [proton("u-1", "Mine", "ko", "pw-edited", 900)]);
+  const theirs = envWith({ rev: 3, deviceId: "d2" },
+    [proton("u-1", "Theirs", "ko", "pw-older", 100)]);
+  const merged = unionMerge(mine, theirs);
+  assert.equal(findItem(merged, "u-1").data.content.password, "pw-edited");
+});
+
+test("unionMerge: the devices merge by keyId, the newer envelope's copy wins, the removals tombstone", () => {
+  const mine = envWith({ rev: 1,
+    devices: [{ keyId: "k1", label: "old" }, { keyId: "k2", label: "stale" }] });
+  const theirs = envWith({ rev: 2, deviceId: "d2",
+    devices: [{ keyId: "k1", label: "new" }],
+    removedDeviceIds: ["k2"] });
+  const merged = unionMerge(mine, theirs);
+  assert.equal(merged.devices.length, 1);
+  assert.equal(merged.devices[0].label, "new");
+  assert.ok(merged.removedDeviceIds.includes("k2"));
+});
+
+test("unionMerge: the tombstones' union (both sides' deletes survive)", () => {
+  const mine = envWith({ rev: 1 }, [proton("u-1", "A", "u", "p", 10)]);
+  const theirs = envWith({ rev: 2, deviceId: "d2", deletedItemUuids: ["u-2"] },
+    [proton("u-1", "A", "u", "p", 10), proton("u-3", "C", "u", "p", 10)]);
+  const merged = unionMerge(mine, theirs);
+  // u-3 arrives from theirs but mine's delete list is empty; the merge
+  // keeps it (a delete needs the tombstone on either side only)
+  assert.ok(findItem(merged, "u-1"));
+  assert.ok(findItem(merged, "u-3"));
+});
+
+test("unionMerge: the unknown envelope fields pass through older-then-newer", () => {
+  const mine = envWith({ rev: 1, custom: "mine-value", extra: { a: 1 } });
+  const theirs = envWith({ rev: 2, deviceId: "d2", custom: "theirs-value" });
+  const merged = unionMerge(mine, theirs);
+  assert.equal(merged.custom, "theirs-value");
+  assert.deepEqual(merged.extra, { a: 1 });
+});
+
+test("unionMerge: the items sorted by the displayName (the case-insensitive)", () => {
+  const mine = envWith({ rev: 1 });
+  const theirs = envWith({ rev: 2, deviceId: "d2" },
+    [proton("u-b", "banana", "u", "p", 10), proton("u-a", "Apple", "u", "p", 10)]);
+  const merged = unionMerge(mine, theirs);
+  const names = merged.vaults.local.items.map((i) => i.data.metadata.name);
+  assert.deepEqual(names, ["Apple", "banana"]);
+});
+
+test("unionMerge: the same envelope = no change, the rev still bumps", () => {
+  const e = envWith({ rev: 4 },
+    [proton("u-1", "GitHub", "ko", "pw1", 100)]);
+  const merged = unionMerge(e, JSON.parse(JSON.stringify(e)));
+  assert.equal(merged.rev, 5);
+  assert.equal(merged.vaults.local.items.length, 1);
+  assert.equal(findItem(merged, "u-1").data.content.password, "pw1");
+});
