@@ -9,13 +9,20 @@
 // the active tab — the extension never touches a site without it.
 import { routePage } from "./lib/route.js";
 
-// THE CARD RELEASE: the surfaces (the popup's/onboard's) message this
-// worker on their exit — the worker (alive past the page's teardown)
-// disables the Smart Card Connector extension, releasing the CCID
-// interface to the Linux container's pcscd (the dual-use arbitration —
-// the measured: the held interface hides the key from the container's
-// gpg). The fire-and-forget shape: the popup's death must not depend
-// on this completing.
+// THE SINGLE-INSTANCE + THE DEBOUNCE: the toolbar click opens one
+// extension surface — no accumulation, no double-spawn.
+//
+// - THE DEBOUNCE: the MV3's cold-start can dispatch a click twice into
+//   the same worker (the measured: one click, two windows, the second
+//   degraded to a new-tab) — the module-level timestamp drops the
+//   second dispatch inside the 500ms window.
+// - THE SINGLE-INSTANCE: an existing extension surface is focused, not
+//   duplicated.
+// - THE ABSOLUTE URL: chrome.runtime.getURL keeps every create call
+//   extension-resolved so no default page can appear.
+let lastClick = 0;
+const EXT_PAGES = new Set(["popup.html", "onboard.html", "app.html", "scan.html"]);
+
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === "release-card") {
     // THE SETTING'S GATE: the autoReleaseCard (the default on = the
@@ -30,12 +37,24 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 
 chrome.action.onClicked.addListener(async (tab) => {
+  const now = Date.now();
+  if (now - lastClick < 500) return; // the double-dispatch's drop
+  lastClick = now;
+
+  const existing = await chrome.windows.getAll({ populate: true });
+  const surface = existing.find((w) => (w.tabs || []).some((t) =>
+    t.url && EXT_PAGES.has(new URL(t.url).pathname.slice(1))));
+  if (surface) {
+    await chrome.windows.update(surface.id, { focused: true });
+    return;
+  }
+
   const store = await chrome.storage.local.get(["devices", "mode"]);
   const paired = Array.isArray(store.devices) && store.devices.length > 0;
   const q = tab && tab.id != null ? "?tab=" + tab.id : "";
   const page = routePage(store.mode, paired);
   chrome.windows.create({
-    url: page + q,
+    url: chrome.runtime.getURL(page) + q,
     type: "popup",
     width: 560,
     height: page === "popup.html" ? 720 : (paired ? 720 : 800),
