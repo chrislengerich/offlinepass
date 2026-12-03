@@ -2,26 +2,21 @@
  * card/transport-connector.js - THE SMART CARD CONNECTOR TRANSPORT (the
  * ChromeOS route): rides the Google-maintained Smart Card Connector app
  * (the PC/SC provider on ChromeOS) through Google's OFFICIAL client
- * library (the vendored ES module - the maintained protocol
- * implementation, replacing the hand-rolled wire client).
+ * library (the vendored ES module).
  *
- * The client API (docs/connector-app-api.md + the example app):
- *   new GoogleSmartCard.PcscLiteClient.Context(CLIENT_TITLE, SERVER_APP_ID)
- *   -> initialize() -> the onInitialized callback delivers the API object
- *   whose methods are the Promise-based PC/SC-Lite calls, each resolving
- *   to [return value, ...out-args].
+ * THE RESPONSES = THE SENT-BACK MESSAGES (the Google's docs - the model
+ * the callback-based client got wrong): the Connector answers each
+ * request with a SEPARATE response message delivered to our
+ * extension's onMessageExternal listener, matched by the request_id.
+ * The PONG = the same shape (no request_id - the single in-flight ping).
  *
  * Exposes the SAME { xfrBlock(apdu) } interface the WebUSB Ccid
  * transport exposes - the OpenPGP APDU layer sits on either unchanged.
- *
- * THE UX: the Connector shows its own permission dialog on the first
- * contact from an unknown extension (once, remembered - the documented
- * behavior).
  */
 // THE LAZY LIB IMPORT: the closure-based client lib executes
 // browser-only top-level code (the self/navigator probes) - the static
-// import would break every node-harness test touching the card chain.
-// Loaded on the first use instead.
+// import breaks the node-harness tests touching the card chain. Loaded
+// on the first use instead.
 let GoogleSmartCard = null;
 async function lib() {
   if (!GoogleSmartCard) {
@@ -39,6 +34,7 @@ export const CONNECTOR_APP_ID = "khpfeaanjngmcnplbdlpegiifgpfgdco";
  *  gpg) reclaims the CCID interface between uses. Requires the
  *  "management" permission. */
 export async function connectorEnabled() {
+  if (typeof chrome === "undefined" || !chrome.management) return false;
   try {
     const info = await chrome.management.get(CONNECTOR_APP_ID);
     return !!info.enabled;
@@ -46,14 +42,11 @@ export async function connectorEnabled() {
 }
 
 export async function setConnectorEnabled(enabled) {
+  if (typeof chrome === "undefined" || !chrome.management) return false;
   try {
     await chrome.management.setEnabled(CONNECTOR_APP_ID, enabled);
     return true;
-  } catch (e) {
-    // The not-installed Connector = the toggle no-op (the transport's
-    // error carries the honest "not installed" message anyway).
-    return false;
-  }
+  } catch (e) { return false; }
 }
 const CLIENT_TITLE = "offlinepass";
 
@@ -66,26 +59,39 @@ const SCARD_PCI_T1 = [0x00, 0x02, 0x00];
 const SCARD_LEAVE_CARD = 0;
 
 function pcscError(rv) {
-  const names = { 0x80100001: "SCARD_E_CANCELLED", 0x80100002: "SCARD_E_NO_ACCESS",
-    0x80100003: "SCARD_E_COMM_DATA_LOST", 0x80100005: "SCARD_E_NO_SMARTCARD",
-    0x80100006: "SCARD_E_NO_READERS", 0x80100007: "SCARD_E_COMM_LOST",
-    0x8010000a: "SCARD_W_UNSUPPORTED_CARD", 0x8010000b: "SCARD_W_UNRESPONSIVE_CARD",
+  const names = {
+    0x80100001: "SCARD_E_CANCELLED", 0x80100002: "SCARD_E_NO_ACCESS",
+    0x80100005: "SCARD_E_NO_SMARTCARD", 0x80100006: "SCARD_E_NO_READERS",
+    0x80100007: "SCARD_E_COMM_LOST", 0x8010000b: "SCARD_W_UNRESPONSIVE_CARD",
     0x80100011: "SCARD_E_READER_UNAVAILABLE", 0x80100016: "SCARD_E_SHARING_VIOLATION",
-    0x8010001d: "SCARD_E_NO_SERVICE", 0x8010001e: "SCARD_E_SERVICE_STOPPED" };
+    0x8010001d: "SCARD_E_NO_SERVICE", 0x8010001e: "SCARD_E_SERVICE_STOPPED",
+  };
   return names[rv] || ("0x" + (rv >>> 0).toString(16));
 }
 
 function parseReaders(raw) {
-  if (typeof raw === "string") {
-    return raw.split("\0").filter((r) => r.length > 0);
-  }
-  if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) {
-    return raw;
-  }
+  if (typeof raw === "string") return raw.split("\0").filter((r) => r.length > 0);
+  if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) return raw;
   if (Array.isArray(raw)) {
     return String.fromCharCode(...raw).split("\0").filter((r) => r.length > 0);
   }
   return [];
+}
+
+/** THE PONG's LISTENER: the Connector answers the ping with the pong =
+ *  the sent-back message (no request_id - the single in-flight ping). */
+let pendingPong = null;
+// THE GUARD: the node-harness imports this module without chrome - the
+// listener registers only where the messaging API exists.
+if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessageExternal) {
+chrome.runtime.onMessageExternal.addListener((msg, sender) => {
+  if (sender.id !== CONNECTOR_APP_ID) return;
+  if (msg && msg.type === "pong") {
+    const resolve = pendingPong;
+    pendingPong = null;
+    if (resolve) resolve(msg.data || {});
+  }
+});
 }
 
 export class ConnectorTransport {
@@ -95,9 +101,6 @@ export class ConnectorTransport {
     this.protocol = protocol;
   }
 
-  /** The card-layer interface: the APDU in, the response bytes out (the
-   *  trailing SW included - the OpenPgpCard's send() parses the SW
-   *  itself, the same contract the WebUSB Ccid's xfrBlock keeps). */
   async xfrBlock(apdu) {
     const recvBufferMax = 65536;
     const sendPci = this.protocol === SCARD_PROTOCOL_T1 ? SCARD_PCI_T1 : SCARD_PCI_T0;
@@ -115,33 +118,47 @@ export class ConnectorTransport {
   }
 }
 
-/** The availability probe: the Connector's presence (the Context's
- *  initialization against a short timeout - no PC/SC state touched on
- *  the failure path). */
+/** The availability probe: the ping's round-trip - the delivery
+ *  failure vs the timeout vs the pong, the kinds named. */
 export async function connectorAvailable() {
   try {
     const outcome = await Promise.race([
-      // The messaging-level probe: the delivery failure (the receiving
-      // end missing) vs the timeout = the different causes, named.
-      chrome.runtime.sendMessage(CONNECTOR_APP_ID, { type: "ping", data: {} })
-        .then(
-          (r) => ({ kind: "response", r }),
-          (e) => ({ kind: "delivery-error", message: String(e?.message || e) })),
-      new Promise((res) => setTimeout(
-        () => res({ kind: "timeout" }), 3000)),
+      new Promise((resolve) => {
+        pendingPong = resolve;
+        chrome.runtime.sendMessage(CONNECTOR_APP_ID, { type: "ping", data: {} }).then(
+          () => { /* the pong arrives via the listener */ },
+          (e) => {
+            const resolve = pendingPong;
+            pendingPong = null;
+            if (resolve) resolve({ kind: "delivery-error", message: String(e && e.message || e) });
+          },
+        );
+      }),
+      new Promise((resolve) => {
+        setTimeout(() => {
+          const resolve = pendingPong;
+          pendingPong = null;
+          if (resolve) resolve({ kind: "timeout" });
+        }, 3000);
+      }),
     ]);
-    if (outcome.kind === "response") {
-      return !!(outcome.r && outcome.r.type === "pong");
+    if (outcome.kind === "delivery-error") {
+      if (typeof log === "function") log("the Connector probe: the delivery failed - " + outcome.message);
+      return false;
     }
-    log?.("the Connector probe: " + outcome.kind +
-      (outcome.message ? " — " + outcome.message : ""));
+    if (outcome.kind === "timeout") {
+      if (typeof log === "function") log("the Connector probe: the timeout - the service isn't answering");
+      return false;
+    }
+    return true;
+  } catch (e) {
     return false;
-  } catch (e) { return false; }
+  }
 }
 
 /** The open: the Connector's client context -> the PC/SC sequence: the
- *  establish-context -> the readers -> the card handle. Throws the NAMED
- *  errors when the Connector's absent or no reader holds a card. */
+ *  establish-context -> the readers -> the card handle. Throws the
+ *  NAMED errors when the Connector's absent or no reader holds a card. */
 export async function open(log = () => {}) {
   log("connecting to the Smart Card Connector app...");
   const api = await new Promise((resolve, reject) => {
