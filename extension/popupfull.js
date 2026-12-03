@@ -47,10 +47,21 @@ function log(line) { msg.textContent = line; }
 /** The card acquisition (the app.js pattern): the paired device or the
  *  WebUSB request prompt. */
 async function ensureCard() {
+  // THE LIFECYCLE TOGGLE: the Connector enabled for the card ops'
+  // duration, disabled at each flow's end — the CCID released for the
+  // Linux container's pcscd between uses (the dual-use arbitration).
+  const { setConnectorEnabled } = await import("./card/transport-connector.js");
+  await setConnectorEnabled(true);
   const { OpenPgpCard } = await import("./card/openpgp.js");
   const card = await OpenPgpCard.open(log);
   await card.select();
   return card;
+}
+async function releaseConnector() {
+  try {
+    const { setConnectorEnabled } = await import("./card/transport-connector.js");
+    await setConnectorEnabled(false);
+  } catch (e) { /* the best-effort release */ }
 }
 
 async function pageHostOf() {
@@ -224,6 +235,8 @@ async function pick(entry) {
     setTimeout(() => { log(""); }, 4000);
   } catch (e) {
     log("the fill failed: " + (e && e.message || e));
+  } finally {
+    await releaseConnector();
   }
 }
 
@@ -259,7 +272,9 @@ async function syncNow() {
     session = null; // the fresh store = the fresh session
     log(`synced (rev ${out.rev}) — touch to open the sheet`);
     await openSheet();
+    await releaseConnector();
   } catch (e) {
+    await releaseConnector();
     log("the sync failed: " + (e && e.message || e));
   }
 }
@@ -361,6 +376,8 @@ async function generateAndSave() {
     genUser.value = "";
   } catch (e) {
     log("the generate failed: " + (e && e.message || e));
+  } finally {
+    await releaseConnector();
   }
 }
 
@@ -439,6 +456,8 @@ async function generateAliasAndSave() {
     aliasUser.value = "";
   } catch (e) {
     log("the alias failed: " + (e && e.message || e));
+  } finally {
+    await releaseConnector();
   }
 }
 
