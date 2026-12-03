@@ -320,42 +320,45 @@ export async function open(log = () => {}) {
       // THE DEC PRESENCE VIA THE COMPOSITE 6E: this firmware refuses
       // the individual DO reads (the C0/C5/7F49 = 6B00 across every
       // encoding — the measured) while the composite serves them all
-      // (the 61xx-chunked). The C5's DEC fingerprint (the value's
-      // bytes 20–40) non-zero = the DEC key set.
+      // (the 61xx-chunked). The header = the LONG-form length (6E 82
+      // 01 37 — the measured), the walk then finds the 73's children.
       let decOk = false;
       let decNote = "";
       try {
         const comp = await xmit(new Uint8Array([0x00, 0xCA, 0x00, 0x6E, 0x00]));
-        const body = tlvStrip(
-          comp.data.slice(0, comp.data.length - 2), 0x00, 0x6E);
-        // The 73 (the discretionary) block's inner walk → the C5.
-        let p = 0, c5 = null;
-        while (p + 2 <= body.length) {
-          let tag = body[p++];
-          if ((tag & 0x1f) === 0x1f) tag = (tag << 8) | body[p++];
-          let len = body[p++];
-          if (len & 0x80) {
-            const n = len & 0x7f; len = 0;
-            for (let i = 0; i < n; i++) len = (len << 8) | body[p++];
-          }
-          const val = body.slice(p, p + len); p += len;
-          if (tag === 0x73) {
-            let q = 0;
-            while (q + 2 <= val.length) {
-              let t2 = val[q++];
-              if ((t2 & 0x1f) === 0x1f) t2 = (t2 << 8) | val[q++];
-              let l2 = val[q++];
-              if (l2 & 0x80) {
-                const n2 = l2 & 0x7f; l2 = 0;
-                for (let i = 0; i < n2; i++) l2 = (l2 << 8) | val[q++];
-              }
-              if (t2 === 0xc5) c5 = val.slice(q, q + l2);
-              q += l2;
-            }
-          }
+        const data = comp.data; // the SW already stripped by xmit
+        if (data[0] !== 0x6E) throw new Error(
+          "the composite's header unshaped: " + data[0]?.toString(16));
+        let len = data[1], hlen = 2;
+        if (len & 0x80) {
+          const n = len & 0x7f; len = 0;
+          for (let i = 0; i < n; i++) len = (len << 8) | data[2 + i];
+          hlen = 2 + n;
         }
+        const body = data.slice(hlen, hlen + len);
+        // The TLV walk → the 73 (the discretionary) → the C5 inside.
+        let c5 = null;
+        const walk = (src) => {
+          let p = 0;
+          while (p + 2 <= src.length) {
+            let tag = src[p++];
+            if ((tag & 0x1f) === 0x1f) tag = (tag << 8) | src[p++];
+            let l = src[p++];
+            if (l & 0x80) {
+              const n = l & 0x7f; l = 0;
+              for (let i = 0; i < n; i++) l = (l << 8) | src[p++];
+            }
+            const val = src.slice(p, p + l); p += l;
+            if (tag === 0x73) walk(val);
+            else if (tag === 0xc5) c5 = val;
+          }
+        };
+        walk(body);
         if (c5 && !c5.slice(20, 40).every((b) => b === 0)) decOk = true;
-        else decNote = " (the composite's C5 shows no DEC fingerprint)";
+        else decNote = " (the composite's C5 " + (c5
+          ? "shows no DEC fingerprint — the first bytes: " +
+            Array.from(c5.slice(0, 8)).map((b) => b.toString(16).padStart(2, "0")).join(" ")
+          : "absent from the composite") + ")";
       } catch (e) {
         decNote = " (the composite 6E read failed: " + (e.message || e) + ")";
       }
