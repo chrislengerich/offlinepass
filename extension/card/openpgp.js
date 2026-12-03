@@ -27,7 +27,23 @@ const OPENPGP_AID = [0xd2, 0x76, 0x00, 0x01, 0x24, 0x01];
 // receives the attempt index (0-based) and returns the PIN or null
 // (the declined).
 let pinPromptHook = null;
-export function setPinPrompt(fn) { pinPromptHook = fn; }
+// THE PIN-PENDING STATE: true while the masked modal is open — the
+// touch interstitial gates on it ("pin prompt first, then touch").
+let pinPending = false;
+export function isPinPending() { return pinPending; }
+export function setPinPrompt(fn) {
+  // THE WRAPPER: the hook's open/close drives pinPending, and the
+  // touch overlay yields the moment the PIN asks for attention.
+  pinPromptHook = async (attempt) => {
+    pinPending = true;
+    touchNotify(false); // the touch overlay yields
+    try {
+      return await fn(attempt);
+    } finally {
+      pinPending = false;
+    }
+  };
+}
 
 // THE CARD DEBUG HOOK (the pinPromptHook pattern): the raw exchanges'
 // hex routed into the UI's status log (the round-trip diagnostics).
@@ -47,6 +63,9 @@ function hex(buf, max = 24) {
 let touchPromptHook = null;
 export function setTouchPrompt(fn) { touchPromptHook = fn; }
 export function touchNotify(on) {
+  // THE SEQUENCING GATE: the touch overlay never covers the PIN modal
+  // (the pin's asks first, the touch's waits).
+  if (on && pinPending) return;
   try { if (touchPromptHook) touchPromptHook(on); } catch (e) { /* the UI's */ }
 }
 
