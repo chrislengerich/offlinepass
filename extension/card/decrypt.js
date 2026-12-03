@@ -172,7 +172,10 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
         });
         return result;
       } catch (e) {
-        const needsPw1 = a === 0 && e.sw && (e.sw === 0x6982 || e.sw === 0x6985);
+        const needsPw1 = a === 0 && e.sw && (e.sw === 0x6982 || e.sw === 0x6985 ||
+          e.sw === 0x6600); // the 6600 = the security-related variant the
+          // fresh-session PSO:DEC returned (the measured — the same
+          // "the auth's not satisfied" class, the different encoding)
         if (needsPw1 && !pinTried && card.ensureDecVerified) {
           onLog("the card wants its user PIN (the PW1) — prompting… " +
             "(ONE verify goes out per prompt — each burned attempt counts)");
