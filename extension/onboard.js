@@ -18,11 +18,48 @@ import { sealStore, sealPat, saveStore } from "./lib/sealstore.js";
 // the MVP dialog; the nicer inline input = a later polish.
 import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
 import { setReaderPickHook } from "./card/transport-connector.js";
-setPinPrompt(async (attempt) =>
-  window.prompt("The OpenPGP user PIN" +
-    (attempt > 0 ? ` (the attempt ${attempt + 1})` : "") +
-    " — type it, and TOUCH THE KEY if its LED starts blinking" +
-    " (the touch policy may gate the verify or the decrypt):"));
+setPinPrompt(async (attempt) => {
+  // THE MASKED MODAL: the window.prompt shows the typed text in the
+  // clear — the overlay with the type=password input keeps the PIN off
+  // the screen (the same pattern as the popup's).
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:999;" +
+      "display:flex;align-items:center;justify-content:center;";
+    const box = document.createElement("div");
+    box.style.cssText =
+      "background:#fff;color:#111;border-radius:8px;padding:16px;" +
+      "max-width:440px;font-family:sans-serif;";
+    const label = document.createElement("div");
+    label.textContent = "The OpenPGP user PIN" +
+      (attempt > 0 ? ` (the attempt ${attempt + 1})` : "") +
+      " — type it and click OK; TOUCH THE KEY if its LED starts blinking" +
+      " (the touch policy may gate the verify or the decrypt):";
+    label.style.cssText = "margin-bottom:8px";
+    const input = document.createElement("input");
+    input.type = "password";
+    input.style.cssText = "width:100%;padding:8px;box-sizing:border-box";
+    const row = document.createElement("div");
+    row.style.cssText = "margin-top:8px;text-align:right";
+    const cancel = document.createElement("button");
+    cancel.textContent = "Cancel";
+    cancel.onclick = () => { overlay.remove(); resolve(null); };
+    const ok = document.createElement("button");
+    ok.textContent = "OK";
+    ok.style.cssText = "margin-left:8px";
+    ok.onclick = () => { overlay.remove(); resolve(input.value); };
+    row.appendChild(cancel); row.appendChild(ok);
+    box.appendChild(label); box.appendChild(input); box.appendChild(row);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    input.focus();
+    input.onkeydown = (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); ok.click(); }
+      if (ev.key === "Escape") { ev.preventDefault(); cancel.click(); }
+    };
+  });
+});
 
 // THE TOUCH-PICK: when the bus carries several DEC-capable keys, the
 // user touches the intended one — the YubiKey's OTP slot types its
