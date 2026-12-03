@@ -20,8 +20,15 @@
 let GoogleSmartCard = null;
 async function lib() {
   if (!GoogleSmartCard) {
-    GoogleSmartCard = (await import("../lib/google-smart-card-client-library.js"))
-      .GoogleSmartCard;
+    const mod = await import("../lib/google-smart-card-client-library.js");
+    // The namespace's access: the module's export AND the IIFE's global
+    // (the export's binding can evaluate before the IIFE's set lands).
+    GoogleSmartCard = mod.GoogleSmartCard || globalThis.GoogleSmartCard || null;
+    if (!GoogleSmartCard) {
+      throw new Error("the client library loaded but GoogleSmartCard is " +
+        "not set — the lib's globals: goog=" + !!globalThis.goog +
+        " GSC=" + !!globalThis.GoogleSmartCard);
+    }
   }
   return GoogleSmartCard;
 }
