@@ -59,7 +59,12 @@ let card = null;
 let done = false;
 
 function log(line, ok = false) {
-  msg.innerHTML = ok ? `<span class="ok">${line}</span>` : line;
+  // THE ACCUMULATING LOG: the transport's sequence narrates each hop —
+  // the overwrite hid the intermediate lines under the final error (the
+  // measured no-log-lines report). The console mirror = the capture.
+  const text = (msg.textContent ? msg.textContent + "\n" : "") + line;
+  msg.textContent = text;
+  console.log("[onboard]", line);
 }
 
 function showStep(n) {
