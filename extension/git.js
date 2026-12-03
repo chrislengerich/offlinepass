@@ -177,7 +177,18 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
       binary: new TextEncoder().encode(mergedPlain) }),
     encryptionKeys: keys, format: "binary",
   });
-  await fsPromises.mkdir(`${dir}/state`, { recursive: true });
+  try {
+    // THE LIGHTNINGFS'S mkdir = no recursive support and a bare EEXIST
+    // when the dir exists (the measured) — guard both ways.
+    await fsPromises.mkdir(`${dir}/state`, { recursive: true });
+  } catch (e) {
+    if (e && (e.code === "EEXIST" || String(e.message || e) === "EEXIST")) {
+      try { await fsPromises.stat(`${dir}/state`); }
+      catch (e2) { throw e; }
+    } else {
+      throw e;
+    }
+  }
   await fsPromises.writeFile(`${dir}/${VAULT_PATH}`, sealed);
   await git.add({ fs: fsp, dir, filepath: VAULT_PATH });
   await git.commit({ fs: fsp, dir, message: `Update 10.gpg (rev ${merged.rev})`, author });
