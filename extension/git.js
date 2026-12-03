@@ -64,11 +64,20 @@ export async function recipientKeys(fsP, dir) {
     // throws "Could not find primary user" before the encryption packet
     // is ever considered; getPreferredAlgo also calls getPrimaryUser.
     // The duck keeps the encrypt's internals' shape (getKeyID() +
-    // keyPacket) and routes around the user-ID gate — the key's own
-    // packet is the intended recipient; the empty self-certification
-    // = the algorithm preferences fall to the defaults.
+    // keyPacket) and routes around the user-ID gate. THE PACKET RULE:
+    // PKESKs target the ENCRYPTION SUBKEY — prefer an existing subkey
+    // packet over the primary (the full-key armors' = the measured
+    // checksum-mismatch when the primary's numbers were used); the
+    // bare-subkey armors read as the primary's packet, which IS the
+    // encryption key. The empty self-certification = the algorithm
+    // preferences fall to the defaults.
+    const subkey = key.subkeys?.[0];
+    const chosen = subkey ?? key;
     out.push({
-      getEncryptionKey: async () => key,
+      getEncryptionKey: async () => ({
+        getKeyID: () => chosen.getKeyID(),
+        keyPacket: chosen.keyPacket,
+      }),
       getPrimaryUser: async () => ({ selfCertification: [] }),
     });
   }
