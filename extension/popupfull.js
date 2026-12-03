@@ -23,6 +23,28 @@ import { createSession } from "./lib/sealsession.js";
 // the MVP dialog; the nicer inline input = a later polish.
 import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
 import { setReaderPickHook } from "./card/transport-connector.js";
+
+// THE EXIT RELEASE: the popup's death races any direct call — the
+// service worker (alive past the teardown) flips the Connector off,
+// releasing the CCID interface for the container's pcscd — gated by
+// the UI setting (the default on) in the worker.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    chrome.runtime.sendMessage({ type: "release-card" }).catch(() => {});
+  }
+});
+
+// THE SETTING'S TOGGLE: the storage's autoReleaseCard (the default on
+// = the undefined); the worker reads it at the release-time.
+{
+  const chk = document.getElementById("chk_release");
+  chrome.storage.local.get("autoReleaseCard", (v) => {
+    chk.checked = v.autoReleaseCard !== false;
+  });
+  chk.addEventListener("change", () => {
+    chrome.storage.local.set({ autoReleaseCard: chk.checked });
+  });
+}
 setPinPrompt(async (attempt) => {
   // THE MASKED MODAL: the window.prompt shows the typed text in the
   // clear (the measured complaint) — the overlay with the type=
