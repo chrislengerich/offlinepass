@@ -66,26 +66,77 @@ export function tombstone(env, uuid) {
   return env;
 }
 
-/** The union-merge: the JS twin of the Android's VaultMerge — the
- *  uuid-keyed, the newer modifyTime wins, the tombstones survive, the
- *  rev = max+1. */
+/** The union-merge — the exact port of the Android's VaultMerge
+ *  unionMerge: the item-uuid union in envelope order (the older's
+ *  copies first, then the newer's), the ITEM-LEVEL modifyTime deciding
+ *  same-uuid conflicts with the newer-envelope copy winning ties, the
+ *  tombstones' union, the removed-device-ids' union, the paired-device
+ *  records merged by keyId with the newer envelope's copy winning,
+ *  unknown envelope fields passed through older-then-newer, and the
+ *  final displayName sort. [mine]/[theirs] = the OBJECTS (the callers
+ *  pass parsed envelopes); the result = the OBJECT (the parse/serialize
+ *  stays the caller's). */
 export function unionMerge(mine, theirs) {
+  const newerIs = (theirs.rev || 0) > (mine.rev || 0) ? theirs : mine;
+  const olderIs = newerIs === theirs ? mine : theirs;
+  const rev = Math.max(mine.rev || 0, theirs.rev || 0) + 1;
+
+  const itemsOf = (env) => env?.vaults?.local?.items || [];
+  const uuidOf = (it) => it.data?.metadata?.itemUuid;
+  const mtimeOf = (it) => it.data?.content?.modifyTime ?? it.data?.modifyTime ?? 0;
+
   const byUuid = new Map();
-  for (const it of items(mine)) byUuid.set(it.data.metadata.itemUuid, it);
-  for (const it of items(theirs)) {
-    const existing = byUuid.get(it.data.metadata.itemUuid);
-    if (!existing) { byUuid.set(it.data.metadata.itemUuid, it); continue; }
-    const a = existing.data.content.modifyTime ?? 0;
-    const b = it.data.content.modifyTime ?? 0;
-    if (b > a) byUuid.set(it.data.metadata.itemUuid, it);
-  }
-  const deleted = new Set([...(mine.deletedItemUuids || []),
-    ...(theirs.deletedItemUuids || [])]);
-  return {
-    rev: Math.max(mine.rev || 0, theirs.rev || 0) + 1,
-    deviceId: mine.deviceId || theirs.deviceId,
-    deletedItemUuids: [...deleted],
-    vaults: { local: { items: [...byUuid.values()].filter((it) =>
-      !deleted.has(it.data.metadata.itemUuid)) } },
+  const addAll = (env, isNewer) => {
+    for (const it of itemsOf(env)) {
+      const uuid = uuidOf(it);
+      if (!uuid) continue;
+      const existing = byUuid.get(uuid);
+      if (!existing) { byUuid.set(uuid, it); continue; }
+      const a = mtimeOf(existing), b = mtimeOf(it);
+      if (b > a || (b === a && isNewer)) byUuid.set(uuid, it);
+    }
   };
+  addAll(olderIs, false);
+  addAll(newerIs, true);
+
+  const deleted = new Set([
+    ...(newerIs.deletedItemUuids || []), ...(olderIs.deletedItemUuids || [])]);
+  const removedDevices = new Set([
+    ...(newerIs.removedDeviceIds || []), ...(olderIs.removedDeviceIds || [])]);
+
+  const devices = new Map();
+  for (const env of [olderIs, newerIs]) {
+    for (const d of env.devices || []) {
+      const key = d.keyId ?? d.id;
+      if (key != null) devices.set(key, d);
+    }
+  }
+  const mergedDevices = [...devices.values()]
+    .filter((d) => !removedDevices.has(d.keyId ?? d.id));
+
+  const items = [...byUuid.values()]
+    .filter((it) => !deleted.has(uuidOf(it)));
+  const nameOf = (it) => (it.data?.metadata?.name || "").toLowerCase();
+  items.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+
+  const KNOWN = new Set(["rev", "deviceId", "deletedItemUuids",
+    "removedDeviceIds", "devices", "vaults"]);
+  const out = {};
+  for (const k of Object.keys({ ...olderIs, ...newerIs })) {
+    if (!KNOWN.has(k)) {
+      out[k] = newerIs[k] !== undefined ? newerIs[k] : olderIs[k];
+    }
+  }
+  out.rev = rev;
+  out.deviceId = newerIs.deviceId || olderIs.deviceId;
+  out.deletedItemUuids = [...deleted];
+  if (newerIs.removedDeviceIds || olderIs.removedDeviceIds) {
+    out.removedDeviceIds = [...removedDevices];
+  }
+  if (newerIs.devices || olderIs.devices) {
+    out.devices = mergedDevices;
+  }
+  out.vaults = { local: { items } };
+  return out;
 }
+
