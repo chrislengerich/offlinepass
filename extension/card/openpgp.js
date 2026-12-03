@@ -391,31 +391,33 @@ export class OpenPgpCard {
     // RSA-4096's 512-byte pad with "offset is out of bounds").
     const mpi = ciphertext.slice(2);
     const isRsa = decPublicKey.rsa;
-    const body = isRsa
+    const padded = isRsa
       ? zeroPad(mpi, decPublicKey.modulusLen)
       : mpi;
+    // THE PADDING-INDICATOR: the spec's PSO:DEC's data = 0x00 followed
+    // by the cipher — the YubiKit's decrypt prepends it explicitly
+    // (the measured-missing: our bare block's forms).
+    const body = new Uint8Array(1 + padded.length);
+    body[0] = 0x00; body.set(padded, 1);
     // THE RSA'S LARGE-COMMAND LADDER: the applet rejected the extended
-    // case 4E (the 522-byte frame = the measured 0x6700 twice — with
-    // the 65536-Le and the specific Le) — the remaining ISO mechanisms
-    // for the >255-byte commands: the case 3 (no Le, the response via
-    // the 61xx chunks) and the COMMAND CHAINING (the CLA 0x10 blocks —
-    // how YubiKit/gpg talk to the RSA-4096's applets). Only the length
-    // errors advance the ladder; the auth states (the 6982/6985/63xx)
-    // propagate to the PW1 gate untouched.
-    if (isRsa && body.length > 255) {
+    // case 4E (the measured 0x6700 twice) — the ladder: the case 3
+    // (no Le, the YubiKit's exact shape — the response via the 61xx
+    // chunks) → the case 4E → the COMMAND CHAINING (the CLA 0x10
+    // blocks). Only the length errors advance; the auth states
+    // (the 6982/6985/63xx) propagate to the PW1 gate untouched.
+    if (isRsa && padded.length > 255) {
       const lengthErr = (e) => e && e.sw &&
         (e.sw === 0x6700 || e.sw === 0x6b00 || e.sw === 0x6a86 || e.sw === 0x6a87);
       try {
-        return await this.send(this.apduExt(0x00, 0x2a, 0x80, 0x86, body));
-      } catch (e) {
-        if (!lengthErr(e)) throw e;
-      }
-      try {
-        // The case 3: no Le — the response arrives via the 61xx chunks.
         return await this.send(new Uint8Array([
           0x00, 0x2a, 0x80, 0x86,
           (body.length >>> 16) & 0xff, (body.length >>> 8) & 0xff, body.length & 0xff,
           ...body]));
+      } catch (e) {
+        if (!lengthErr(e)) throw e;
+      }
+      try {
+        return await this.send(this.apduExt(0x00, 0x2a, 0x80, 0x86, body));
       } catch (e) {
         if (!lengthErr(e)) throw e;
       }
