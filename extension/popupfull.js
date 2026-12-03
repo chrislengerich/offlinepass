@@ -199,13 +199,6 @@ async function releaseConnector() {
   try {
     const { setConnectorEnabled } = await import("./card/transport-connector.js");
     await setConnectorEnabled(false);
-    // THE MEMORY'S INVALIDATION: the interface release behaves like a
-    // re-plug (the measured — the card's PIN-verified session resets
-    // when the CCID is re-acquired), so the verified flag must not
-    // survive it — the next flow re-prompts if the card still says
-    // not-authorized. Wrong-flag costs nothing: the flag only chose to
-    // ask, and the card's answer governs.
-    await chrome.storage.local.remove("pinVerifiedSerial");
   } catch (e) { /* the best-effort release */ }
 }
 
