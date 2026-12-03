@@ -48,12 +48,22 @@ export async function openTransport(log = () => {}) {
   //    can never list the key (the Connector holds the CCID interface —
   //    the measured 2nd-picker confusion), so an alive ping skips it
   //    entirely. The desktop without the Connector pays one cheap ping.
+  //    THE WARM-UP RETRY: a just-re-enabled Connector's service takes a
+  //    moment to spin up (the measured: the release/re-enable cycle on
+  //    every popup exit) — one dead ping retries after a settle delay
+  //    before declaring the route absent.
   let available = false;
   try {
     available = await connectorAvailable();
     log("the Connector ping: " + (available ? "alive" : "NO RESPONSE — the app's " +
       "service isn't running, or the installed app's id differs from " +
       CONNECTOR_APP_ID.slice(0, 8) + "…"));
+    if (!available) {
+      await new Promise((r) => setTimeout(r, 600));
+      available = await connectorAvailable();
+      log("the Connector ping (the warm-up retry): " +
+        (available ? "alive" : "still silent"));
+    }
   } catch (e) { /* the probe's failure = not available */ }
   if (available) {
     try {
