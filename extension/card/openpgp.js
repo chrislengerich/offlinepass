@@ -52,12 +52,18 @@ export class OpenPgpCard {
   }
 
   /** The extended-length command frame: the 3-byte data length, the
-   *  Le = 3 bytes (0x00 0x00 0x00 = the max). */
+   *  Le = 3 bytes — the SPECIFIC length (leExt=true = the data's own
+   *  length: this applet rejects the 65536-form Le=000000 with 0x6700
+   *  — the measured; the RSA's PSO:DEC response = the same block
+   *  length as the request). The leExt=false = no Le (the case 3). */
   apduExt(cla, ins, p1, p2, data, leExt = true) {
     const cmd = [cla, ins, p1, p2, 0x00,
       (data.length >>> 16) & 0xff, (data.length >>> 8) & 0xff, data.length & 0xff,
       ...data];
-    if (leExt) cmd.push(0x00, 0x00, 0x00);
+    if (leExt) {
+      const le = leExt === true ? data.length : leExt;
+      cmd.push((le >>> 16) & 0xff, (le >>> 8) & 0xff, le & 0xff);
+    }
     return new Uint8Array(cmd);
   }
 
