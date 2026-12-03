@@ -104,15 +104,20 @@ chrome.runtime.onMessageExternal.addListener((msg, sender) => {
 /** The client library's result contract (the unminified api.js source):
  *  every SCard* call resolves to a ResultOrErrorCode instance - rv at
  *  [0], the function's own result values as the rest - with
- *  isSuccessful(), getErrorCode(), and a get(count, onSucceeded) that
- *  asserts the exact rest-item count and spreads them into the
- *  callback. NOT an array - the destructuring use crashed with
- *  "(intermediate value) is not iterable" (the measured). */
-function unwrap(result, count, name) {
+ *  isSuccessful(), getErrorCode(), and a get(onSucceeded) whose rest
+ *  item count is baked into each result class (EstablishContext 1,
+ *  ListReaders 1, Connect 2, Transmit 2, Disconnect/ReleaseContext 0).
+ *  NOT an array - the destructuring use crashed with "(intermediate
+ *  value) is not iterable" (the measured), and passing the count as
+ *  get's first arg crashed with "b.apply is not a function" (the
+ *  get signature is (onSucceeded, onFailed, context), no count). */
+function unwrap(result, name) {
   if (!result.isSuccessful()) {
     throw new Error(name + " failed: " + pcscError(result.getErrorCode()));
   }
-  return result.get(count, (...args) => args);
+  const items = [];
+  result.get((...args) => items.push(...args));
+  return items;
 }
 
 export class ConnectorTransport {
@@ -136,7 +141,7 @@ export class ConnectorTransport {
     const dataToSend = new Uint8Array(apdu).slice().buffer;
     const result = await this.api.SCardTransmit(
       this.cardHandle, sendPci, dataToSend);
-    const [, responseData] = unwrap(result, 2, "SCardTransmit");
+    const [, responseData] = unwrap(result, "SCardTransmit");
     return new Uint8Array(responseData);
   }
 
@@ -210,10 +215,10 @@ export async function open(log = () => {}) {
   });
   log("the Connector connected - establishing the PC/SC context...");
   const contextHandle = unwrap(
-    await api.SCardEstablishContext(0), 1, "SCardEstablishContext")[0];
+    await api.SCardEstablishContext(0), "SCardEstablishContext")[0];
   log("listing the readers...");
   const readersRaw = unwrap(
-    await api.SCardListReaders(contextHandle, null), 1, "SCardListReaders")[0];
+    await api.SCardListReaders(contextHandle, null), "SCardListReaders")[0];
   const readers = parseReaders(readersRaw);
   if (!readers.length) throw new Error("no readers configured in the Connector");
   log("the readers: " + readers.join(", "));
@@ -221,7 +226,7 @@ export async function open(log = () => {}) {
   const [cardHandle, activeProtocol] = unwrap(
     await api.SCardConnect(
       contextHandle, reader, SCARD_SHARE_SHARED, SCARD_PROTOCOL_ANY),
-    2, "SCardConnect(" + reader + ")");
+    "SCardConnect(" + reader + ")");
   log("connected: " + reader + " (the protocol " +
     (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
   return new ConnectorTransport(api, cardHandle, activeProtocol, contextHandle);
