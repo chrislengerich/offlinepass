@@ -57,7 +57,20 @@ export async function recipientKeys(fsP, dir) {
   const out = [];
   for (const name of names.filter((n) => n.endsWith(".pub.asc"))) {
     const armor = await fsP.readFile(`${dir}/keys/encrypt/${name}`, "utf8");
-    out.push(await openpgp.readKey({ armoredKey: armor }));
+    const key = await openpgp.readKey({ armoredKey: armor });
+    // THE USERLESS-PATCH: the phone's BC-exported .pub.asc's carry no
+    // user IDs (the measured) — openpgp.js's getEncryptionKey runs
+    // verifyPrimaryKey first, which demands a self-certified user and
+    // throws "Could not find primary user" before the encryption packet
+    // is ever considered; getPreferredAlgo also calls getPrimaryUser.
+    // The duck keeps the encrypt's internals' shape (getKeyID() +
+    // keyPacket) and routes around the user-ID gate — the key's own
+    // packet is the intended recipient; the empty self-certification
+    // = the algorithm preferences fall to the defaults.
+    out.push({
+      getEncryptionKey: async () => key,
+      getPrimaryUser: async () => ({ selfCertification: [] }),
+    });
   }
   if (!out.length) {
     throw new Error("no recipient keys in the synced repo (keys/encrypt/) — " +
