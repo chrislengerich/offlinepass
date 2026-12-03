@@ -177,7 +177,11 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
           onLog("the card wants its user PIN (the PW1) — prompting… " +
             "(ONE verify goes out per prompt — each burned attempt counts)");
           pinTried = true;
-          if (await card.ensureDecVerified()) continue; // the retry the SAME recipient
+          if (await card.ensureDecVerified()) {
+            onLog("the PSO:DEC retry — if the key's LED blinks, " +
+              "TOUCH the key (the decrypt's touch policy)");
+            continue; // the retry the SAME recipient
+          }
           lastError.push(`${pkesk.keyId.slice(-8)}: the PIN's verify failed ` +
             "(the counter decremented — the error's text names the state)");
           break;
