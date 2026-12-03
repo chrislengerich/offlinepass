@@ -317,11 +317,58 @@ export class OpenPgpCard {
     const body = isRsa
       ? zeroPad(ciphertext, decPublicKey.modulusLen)
       : ciphertext;
+    // THE RSA'S LARGE-COMMAND LADDER: the applet rejected the extended
+    // case 4E (the 522-byte frame = the measured 0x6700 twice — with
+    // the 65536-Le and the specific Le) — the remaining ISO mechanisms
+    // for the >255-byte commands: the case 3 (no Le, the response via
+    // the 61xx chunks) and the COMMAND CHAINING (the CLA 0x10 blocks —
+    // how YubiKit/gpg talk to the RSA-4096's applets). Only the length
+    // errors advance the ladder; the auth states (the 6982/6985/63xx)
+    // propagate to the PW1 gate untouched.
+    if (isRsa && body.length > 255) {
+      const lengthErr = (e) => e && e.sw &&
+        (e.sw === 0x6700 || e.sw === 0x6b00 || e.sw === 0x6a86 || e.sw === 0x6a87);
+      try {
+        return await this.send(this.apduExt(0x00, 0x2a, 0x80, 0x86, body));
+      } catch (e) {
+        if (!lengthErr(e)) throw e;
+      }
+      try {
+        // The case 3: no Le — the response arrives via the 61xx chunks.
+        return await this.send(new Uint8Array([
+          0x00, 0x2a, 0x80, 0x86,
+          (body.length >>> 16) & 0xff, (body.length >>> 8) & 0xff, body.length & 0xff,
+          ...body]));
+      } catch (e) {
+        if (!lengthErr(e)) throw e;
+      }
+      // The command chaining: the 255-byte blocks (the CLA 0x10 = the
+      // more-to-come), the last block short-form with the Le=00 (the
+      // response's chunks ride the send()'s 61xx loop).
+      let off = 0;
+      for (;;) {
+        const n = Math.min(255, body.length - off);
+        const last = off + n >= body.length;
+        const frame = new Uint8Array([
+          last ? 0x00 : 0x10, 0x2a, 0x80, 0x86, n,
+          ...body.slice(off, off + n), ...(last ? [0x00] : [])]);
+        if (last) return this.send(frame);
+        const resp = await this.ccid.xfrBlock(frame);
+        if (resp.length < 2) throw new Error("the empty chained block");
+        const sw = (resp[resp.length - 2] << 8) | resp[resp.length - 1];
+        if (sw !== 0x9000) {
+          const e = new Error(
+            `the chained block's status 0x${sw.toString(16).padStart(4, "0")}`);
+          e.sw = sw;
+          throw e;
+        }
+        off += n;
+      }
+    }
     const cmd = isRsa
       ? this.apduExt(0x00, 0x2a, 0x80, 0x86, body)
       : this.apdu(0x00, 0x2a, 0x80, 0x86, body, 0);
-    const resp = await this.send(cmd);
-    return resp;
+    return this.send(cmd);
   }
 }
 
