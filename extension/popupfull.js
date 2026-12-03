@@ -22,9 +22,41 @@ import { createSession } from "./lib/sealsession.js";
 // verification (the card remembers it per plug-session) — the prompt =
 // the MVP dialog; the nicer inline input = a later polish.
 import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
+import { setReaderPickHook } from "./card/transport-connector.js";
 setPinPrompt(async (attempt) =>
   window.prompt("The OpenPGP user PIN" +
     (attempt > 0 ? ` (the attempt ${attempt + 1} — the card remembers the verification for this plug-session)` : "") + ":"));
+
+// THE PICK (the popup's flavor): the serial buttons — the touch
+// capture stays in the onboard (the popup dies on the focus loss).
+setReaderPickHook(async (candidates) => new Promise((resolve) => {
+  const overlay = document.createElement("div");
+  overlay.style.cssText =
+    "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:999;" +
+    "display:flex;align-items:center;justify-content:center;";
+  const box = document.createElement("div");
+  box.style.cssText =
+    "background:#fff;color:#111;border-radius:8px;padding:16px;" +
+    "max-width:380px;font-family:sans-serif;";
+  box.innerHTML =
+    '<div style="font-weight:600;margin-bottom:8px">More than one DEC-capable key is plugged in</div>' +
+    '<div style="margin-bottom:8px">Click the key\'s serial:</div>';
+  const list = document.createElement("div");
+  for (const c of candidates) {
+    const b = document.createElement("button");
+    b.textContent = c.reader + " — the serial " + c.serial;
+    b.style.cssText = "display:block;width:100%;margin:4px 0;padding:8px;cursor:pointer";
+    b.onclick = () => { overlay.remove(); resolve(c); };
+    list.appendChild(b);
+  }
+  box.appendChild(list);
+  const cancel = document.createElement("button");
+  cancel.textContent = "Cancel";
+  cancel.onclick = () => { overlay.remove(); resolve(null); };
+  box.appendChild(cancel);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}));
 
 
 const msg = document.getElementById("msg");
