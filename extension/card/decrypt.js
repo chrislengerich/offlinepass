@@ -147,8 +147,10 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
     if (pkesk.algorithm === 22) throw new DecryptError("EdDSA cannot decrypt");
     // THE PW1 GATE: the freshly-plugged key's PSO:DEC fails with the
     // 6982/6985 (the user verification not satisfied) — the verifyPin
-    // APDU is ready but needs the PIN from the UI hook. One prompt
-    // cycle per call; the card remembers the verification until the
+    // APDU is ready but needs the PIN from the UI hook. ONE prompt
+    // cycle per call (the burn discipline: each verify APDU decrements
+    // the counter — the measured — and the card's PW1 may be down to
+    // its last attempt); the card remembers the verification until the
     // unplug (so the NEXT decryptWithCard goes straight through).
     let attempts = 2;
     for (let a = 0; a < attempts; a++) {
@@ -172,10 +174,12 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
       } catch (e) {
         const needsPw1 = a === 0 && e.sw && (e.sw === 0x6982 || e.sw === 0x6985);
         if (needsPw1 && !pinTried && card.ensureDecVerified) {
-          onLog("the card wants its user PIN (the PW1) — prompting…");
+          onLog("the card wants its user PIN (the PW1) — prompting… " +
+            "(ONE verify goes out per prompt — each burned attempt counts)");
           pinTried = true;
           if (await card.ensureDecVerified()) continue; // the retry the SAME recipient
-          lastError.push(`${pkesk.keyId.slice(-8)}: the PIN prompt was declined`);
+          lastError.push(`${pkesk.keyId.slice(-8)}: the PIN's verify failed ` +
+            "(the counter decremented — the error's text names the state)");
           break;
         }
         lastError.push(`${pkesk.keyId.slice(-8)}: ${e.message}`);

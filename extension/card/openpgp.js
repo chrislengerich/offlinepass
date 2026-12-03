@@ -201,38 +201,45 @@ export class OpenPgpCard {
 
   /** The PW1 verify, the decrypt-capable flavor (the P2=0x82; the PIN =
    *  the ASCII digits, the space-padded to 8). */
-  /** The PW1's verify — THE SLOT LADDER (the counter's truth rides the
-   *  SW): the 0x82 (the spec v3's "the PW1 for the other PSOs" — the
-   *  decrypt's session) first; on any failure the 0x81 (the v2's/
-   *  scdaemon's PW1 slot) — the SAME PW1 backs both, so a correct PIN
-   *  verifies in either. The SW tells the story: 9000 = done; 63 CX =
-   *  the PIN genuinely rejected AND the attempts remaining named; a
-   *  6982-class pre-check = the card refused before comparing (the
-   *  touch-policy gate candidate). */
+  /** The PW1's verify — ONE APDU PER TYPING (the burn discipline: the
+   *  measured 6982s DO decrement the counter, so the multi-slot ladder
+   *  = the burn multiplier). The slot = the 0x82 (the spec v3's "the
+   *  PW1 for the other PSOs" — the decrypt's session). THE FREE
+   *  DIAGNOSTIC: on the failure the SAME pin probes the PW3's slot
+   *  (0x83 — the SEPARATE counter, never the PW1's): a 9000 there
+   *  proves the typed PIN = the card's ADMIN PIN and the PW1 = a
+   *  different value (the default 123456 unless set) — named in the
+   *  error; a 63CX there names the admin's counter's state. */
   async verifyPin(pin) {
     const bytes = Array.from(pin.toString()).map((c) => c.charCodeAt(0));
     while (bytes.length < 8) bytes.push(0x20);
-    const sws = [];
-    for (const p2 of [0x82, 0x81]) {
+    try {
+      await this.send(this.apdu(0x00, 0x20, 0x00, 0x82, bytes));
+      return;
+    } catch (pw1Err) {
       try {
-        await this.send(this.apdu(0x00, 0x20, 0x00, p2, bytes));
-        if (sws.length) cardDebug(
-          "the PW1's verify landed on the P2=0x" + p2.toString(16) +
-          " after " + sws.join(", "));
-        return;
-      } catch (e) {
-        sws.push("0x" + (e.sw ? e.sw.toString(16).padStart(4, "0") : "????") +
-          "(P2=0x" + p2.toString(16) + ")");
-        // The 63CX = the counter's live response — the retry semantics
-        // belong to the caller; the other slots' shapes differ by the
-        // applet, so only the 63CX short-circuits the ladder (the
-        // counter's message = the same either way).
-        if (e.sw && (e.sw & 0xff00) === 0x6300) throw e;
+        await this.send(this.apdu(0x00, 0x20, 0x00, 0x83, bytes));
+        throw new Error(
+          "the typed PIN is the card's ADMIN PIN (the PW3's slot verified it) " +
+          "— the user PIN (the PW1) is a different value (the default 123456 " +
+          "unless changed). The PW1's verify burned an attempt (the SW " +
+          "0x" + (pw1Err.sw ? pw1Err.sw.toString(16).padStart(4, "0") : "????") + ")");
+      } catch (pw3Err) {
+        if (pw3Err.message && pw3Err.message.includes("ADMIN PIN")) throw pw3Err;
+        // The 0x83's didn't verify either — the admin's counter's state
+        // (a 63CX there = the counter's live read) rides the message.
+        const adminState = pw3Err.sw && (pw3Err.sw & 0xff00) === 0x6300
+          ? " (the admin's counter: 0x" + (pw3Err.sw & 0xff).toString(16) +
+            " — the " + (pw3Err.sw & 0xf) + " attempts left)"
+          : (pw3Err.sw ? " (the admin-slot's SW 0x" +
+            pw3Err.sw.toString(16).padStart(4, "0") + ")" : "");
+        const e = new Error(
+          "the PW1's verify rejected (the burn) — the typed PIN matches " +
+          "neither the user's nor the admin's slots" + adminState);
+        e.sw = pw1Err.sw;
+        throw e;
       }
     }
-    const e = new Error("the PW1's verify rejected in both slots — " + sws.join(", "));
-    e.sw = sws.length ? 0x6982 : 0;
-    throw e;
   }
   async ensureDecVerified() {
     if (this.__pw1Verified) return true;
