@@ -21,13 +21,14 @@ import { createSession } from "./lib/sealsession.js";
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
 // verification (the card remembers it per plug-session) — the prompt =
 // the MVP dialog; the nicer inline input = a later polish.
-import { setPinPrompt } from "./card/openpgp.js";
+import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
 setPinPrompt(async (attempt) =>
   window.prompt("The OpenPGP user PIN" +
     (attempt > 0 ? ` (the attempt ${attempt + 1} — the card remembers the verification for this plug-session)` : "") + ":"));
 
 
 const msg = document.getElementById("msg");
+setCardDebug((s) => log(s));
 const vaultHead = document.getElementById("vault_head");
 const vaultList = document.getElementById("vaultlist");
 const REPO_DIR = "/offlinepass";

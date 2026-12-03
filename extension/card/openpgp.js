@@ -29,6 +29,18 @@ const OPENPGP_AID = [0xd2, 0x76, 0x00, 0x01, 0x24, 0x01];
 let pinPromptHook = null;
 export function setPinPrompt(fn) { pinPromptHook = fn; }
 
+// THE CARD DEBUG HOOK: the raw exchanges' hex routed into the UI's
+// status log (the round-trip diagnostics - the 0x6700-class mysteries
+// answer only with the raw bytes visible).
+let cardDebugHook = null;
+export function setCardDebug(fn) { cardDebugHook = fn; }
+function cardDebug(s) { if (cardDebugHook) cardDebugHook(s); }
+function hex(buf, max = 24) {
+  const b = Array.from(buf instanceof Uint8Array ? buf : new Uint8Array(buf));
+  const head = b.slice(0, max).map((x) => x.toString(16).padStart(2, "0")).join(" ");
+  return (b.length > max ? head + " …(" + b.length + "B)" : head) || "(empty)";
+}
+
 export class OpenPgpCard {
   static async open(log) { return new OpenPgpCard(await openTransport(log)); }
 
@@ -53,6 +65,7 @@ export class OpenPgpCard {
   async send(apdu) {
     const resp = await this.ccid.xfrBlock(apdu);
     if (resp.length < 2) throw new Error("the empty card response");
+    cardDebug("APDU> " + hex(apdu) + "  RSP< " + hex(resp, 16));
     const sw = (resp[resp.length - 2] << 8) | resp[resp.length - 1];
     if (sw === 0x9000) return resp.slice(0, resp.length - 2);
     // 6Cxx = the wrong Le - the card names the right one; re-send with it.
@@ -68,8 +81,10 @@ export class OpenPgpCard {
       let data = Array.from(resp.slice(0, resp.length - 2));
       let le = sw & 0xff;
       for (let i = 0; i < 16; i++) {
+        // The Le built explicitly (the apdu()'s le=0 omits the byte -
+        // the 6100 case needs the Le=00 present, the measured 6700s).
         const r2 = await this.ccid.xfrBlock(
-          this.apdu(0x00, 0xc0, 0x00, 0x00, [], le));
+          new Uint8Array([0x00, 0xc0, 0x00, 0x00, le & 0xff]));
         if (r2.length < 2) throw new Error("the empty GET RESPONSE chunk");
         const sw2 = (r2[r2.length - 2] << 8) | r2[r2.length - 1];
         data.push(...r2.slice(0, r2.length - 2));
