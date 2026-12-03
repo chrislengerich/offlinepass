@@ -15,7 +15,16 @@
  */
 import { Ccid } from "./ccid.js";
 import { connectorAvailable, open as openConnector,
-  CONNECTOR_APP_ID, setConnectorEnabled } from "./transport-connector.js";
+  CONNECTOR_APP_ID } from "./transport-connector.js";
+
+/** The lazy toggle: the helpers = the transport-connector's exports
+ *  (the node-harness's chain imports this module - the static
+ *  setConnectorEnabled import = the fine now that the helper exists,
+ *  but the lazy keeps the import surface minimal). */
+async function setConnectorEnabled(enabled) {
+  const { setConnectorEnabled: fn } = await import("./transport-connector.js");
+  return fn(enabled);
+}
 
 export async function openTransport(log = () => {}) {
   // THE LIFECYCLE TOGGLE FIRST: the Connector enabled before the
