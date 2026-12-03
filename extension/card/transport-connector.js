@@ -306,14 +306,14 @@ export async function open(log = () => {}) {
           .map((b) => b.toString(16).padStart(2, "0")).join("");
       } catch (e) { /* the serial stays named-failed */ }
       // The DEC key's presence: the 7F49 read across the encodings.
-      let decSw = null;
+      const sws = [];
       let decOk = false;
       for (const form of forms7f49) {
         const resp = await xmit(new Uint8Array(form));
         const sw = resp.length >= 2
           ? (resp[resp.length - 2] << 8) | resp[resp.length - 1] : 0;
         if (sw === 0x9000 || (sw >> 8) === 0x61) { decOk = true; break; }
-        decSw = "0x" + sw.toString(16).padStart(4, "0");
+        sws.push("0x" + sw.toString(16).padStart(4, "0"));
       }
       if (decOk) {
         log("the OpenPGP applet + the DEC key on: " + reader +
@@ -322,8 +322,23 @@ export async function open(log = () => {}) {
         candidates.push({ reader, serial, cardHandle, activeProtocol });
         continue; // the handle stays open — the pick decides below
       }
+      // THE DIAGNOSTIC PASS: the tag's rejected in every encoding — ask
+      // the neighbors. The C0 (the extended capabilities — whether the
+      // extended APDUs are even claimed), the C5 (the fingerprints —
+      // the DEC key's presence without the 7F49), the 6E (the app data).
+      const probe = async (tH, tL) => {
+        try {
+          const resp = await xmit(new Uint8Array([0x00, 0xca, tH, tL, 0x00]));
+          return Array.from(resp).map((b) => b.toString(16).padStart(2, "0")).join(" ");
+        } catch (e) {
+          const m = /0x[0-9a-f]{4}/.exec(e && e.message || "");
+          return "the SW " + (m ? m[0] : "?");
+        }
+      };
       attempts.push(reader + ": the applet present (the serial " + serial +
-        ") but the DEC pubkey read failed (the last SW " + decSw + ")");
+        ") but the DEC pubkey read failed — the SWs per encoding: " +
+        sws.join(", ") + "; C0=" + await probe(0x00, 0xc0) +
+        " C5=" + await probe(0x00, 0xc5) + " 6E=" + await probe(0x00, 0x6e));
     } catch (e) {
       attempts.push(reader + ": " + e.message);
     }
