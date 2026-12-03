@@ -121,11 +121,13 @@ function unwrap(result, name) {
 }
 
 export class ConnectorTransport {
-  constructor(api, cardHandle, protocol, contextHandle) {
+  constructor(api, cardHandle, protocol, contextHandle, sendPciT0, sendPciT1) {
     this.api = api;
     this.cardHandle = cardHandle;
     this.protocol = protocol;
     this.contextHandle = contextHandle;
+    this.sendPciT0 = sendPciT0;
+    this.sendPciT1 = sendPciT1;
   }
 
   /** The card-layer interface: the APDU in, the response bytes out (the
@@ -136,8 +138,12 @@ export class ConnectorTransport {
    *  response = the rest pair (recvPci, responseData) with the data as
    *  an ArrayBuffer - re-wrapped as Uint8Array for the card layer. */
   async xfrBlock(apdu) {
+    // The PCI objects = the API CLASS's constants (the global path
+    // GoogleSmartCard.PcscLiteClient.API.SCARD_PCI_* - the instance
+    // lookup api.SCARD_PCI_* resolves to undefined, the measured "Value
+    // is not a dictionary" server error) - passed in at construction.
     const sendPci = this.protocol === SCARD_PROTOCOL_T1
-      ? this.api.SCARD_PCI_T1 : this.api.SCARD_PCI_T0;
+      ? this.sendPciT1 : this.sendPciT0;
     const dataToSend = new Uint8Array(apdu).slice().buffer;
     const result = await this.api.SCardTransmit(
       this.cardHandle, sendPci, dataToSend);
@@ -229,5 +235,13 @@ export async function open(log = () => {}) {
     "SCardConnect(" + reader + ")");
   log("connected: " + reader + " (the protocol " +
     (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
-  return new ConnectorTransport(api, cardHandle, activeProtocol, contextHandle);
+  // The PCI constants = the API CLASS's exports (the instance lookup is
+  // undefined - the constructor-level properties, not the prototype's).
+  const API_CLASS = GSC.PcscLiteClient.API;
+  if (!API_CLASS || !API_CLASS.SCARD_PCI_T0 || !API_CLASS.SCARD_PCI_T1) {
+    throw new Error("the client library's SCARD_PCI constants are missing - " +
+      "the export path GoogleSmartCard.PcscLiteClient.API is incomplete");
+  }
+  return new ConnectorTransport(api, cardHandle, activeProtocol, contextHandle,
+    API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
 }
