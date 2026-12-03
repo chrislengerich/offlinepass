@@ -15,7 +15,11 @@
  */
 import { openTransport } from "./transport.js";
 
-const OPENPGP_AID = [0xa0, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00];
+// The OpenPGP applet's AID: D2 76 00 01 24 01 (the RID D276 + the
+// application 000124 + the version 01). The previous value
+// A0 00 00 00 03 00 00 00 was the GlobalPlatform ISD - the SELECT
+// returned 0x6A82 file-not-found on the real key (the measured).
+const OPENPGP_AID = [0xd2, 0x76, 0x00, 0x01, 0x24, 0x01];
 
 // THE PIN-PROMPT HOOK (the module-level, the Android's openPgpPinPrompt
 // pattern): the UI surfaces (the popup, the onboarding) set it; the
@@ -50,13 +54,44 @@ export class OpenPgpCard {
     const resp = await this.ccid.xfrBlock(apdu);
     if (resp.length < 2) throw new Error("the empty card response");
     const sw = (resp[resp.length - 2] << 8) | resp[resp.length - 1];
-    const data = resp.slice(0, resp.length - 2);
-    if (sw !== 0x9000) {
-      const e = new Error(`the card status 0x${sw.toString(16).padStart(4, "0")}`);
-      e.sw = sw; e.data = data;
-      throw e;
+    if (sw === 0x9000) return resp.slice(0, resp.length - 2);
+    // 6Cxx = the wrong Le - the card names the right one; re-send with it.
+    if ((sw >> 8) === 0x6c) {
+      return this.send(this.apdu(
+        apdu[0], apdu[1], apdu[2], apdu[3],
+        apdu.slice(5, 5 + apdu[4]), sw & 0xff));
     }
-    return data;
+    // 61xx = the data's tail remains - the GET RESPONSE loop (each chunk
+    // carries the announced byte count; the long DOs and the RSA-4096
+    // responses arrive this way).
+    if ((sw >> 8) === 0x61) {
+      let data = Array.from(resp.slice(0, resp.length - 2));
+      let le = sw & 0xff;
+      for (let i = 0; i < 16; i++) {
+        const r2 = await this.ccid.xfrBlock(
+          this.apdu(0x00, 0xc0, 0x00, 0x00, [], le));
+        if (r2.length < 2) throw new Error("the empty GET RESPONSE chunk");
+        const sw2 = (r2[r2.length - 2] << 8) | r2[r2.length - 1];
+        data.push(...r2.slice(0, r2.length - 2));
+        if (sw2 === 0x9000) return data;
+        if ((sw2 >> 8) !== 0x61) {
+          const e = new Error(
+            `the card status 0x${sw2.toString(16).padStart(4, "0")}` +
+            " in the GET RESPONSE for the command " +
+            `0x${apdu[0].toString(16)}/0x${apdu[1].toString(16)}`);
+          e.sw = sw2; e.data = data;
+          throw e;
+        }
+        le = sw2 & 0xff;
+      }
+      throw new Error("the GET RESPONSE loop ran off - " +
+        `the command 0x${apdu[0].toString(16)}/0x${apdu[1].toString(16)}`);
+    }
+    const e = new Error(
+      `the card status 0x${sw.toString(16).padStart(4, "0")}` +
+      ` for the command 0x${apdu[0].toString(16)}/0x${apdu[1].toString(16)}`);
+    e.sw = sw; e.data = resp.slice(0, resp.length - 2);
+    throw e;
   }
 
   async select() {
