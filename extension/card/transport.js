@@ -15,7 +15,7 @@
  */
 import { Ccid } from "./ccid.js";
 import { connectorAvailable, open as openConnector,
-  setConnectorEnabled } from "./transport-connector.js";
+  CONNECTOR_APP_ID, setConnectorEnabled } from "./transport-connector.js";
 
 export async function openTransport(log = () => {}) {
   // THE LIFECYCLE TOGGLE FIRST: the Connector enabled before the
