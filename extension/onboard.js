@@ -20,7 +20,9 @@ import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
 import { setReaderPickHook } from "./card/transport-connector.js";
 setPinPrompt(async (attempt) =>
   window.prompt("The OpenPGP user PIN" +
-    (attempt > 0 ? ` (the attempt ${attempt + 1} — the card remembers the verification for this plug-session)` : "") + ":"));
+    (attempt > 0 ? ` (the attempt ${attempt + 1})` : "") +
+    " — type it, and TOUCH THE KEY if its LED starts blinking" +
+    " (the touch policy may gate the verify or the decrypt):"));
 
 // THE TOUCH-PICK: when the bus carries several DEC-capable keys, the
 // user touches the intended one — the YubiKey's OTP slot types its
