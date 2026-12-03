@@ -206,68 +206,39 @@ export class OpenPgpCard {
 
   /** The PW1 verify, the decrypt-capable flavor (the P2=0x82; the PIN =
    *  the ASCII digits, the space-padded to 8). */
-  /** The PW1's verify — ONE APDU PER TYPING (the burn discipline: the
-   *  measured 6982s DO decrement the counter, so the multi-slot ladder
-   *  = the burn multiplier). The slot = the 0x82 (the spec v3's "the
-   *  PW1 for the other PSOs" — the decrypt's session). THE FREE
-   *  DIAGNOSTIC: on the failure the SAME pin probes the PW3's slot
-   *  (0x83 — the SEPARATE counter, never the PW1's): a 9000 there
-   *  proves the typed PIN = the card's ADMIN PIN and the PW1 = a
-   *  different value (the default 123456 unless set) — named in the
-   *  error; a 63CX there names the admin's counter's state. */
+  /** The PW1's verify — ONE APDU PER TYPING, the 0x82 slot (the spec
+   *  v3's "the PW1 for the other PSOs" — the decrypt's session). THE
+   *  ADMIN'S SLOT (0x83) IS NEVER TOUCHED — the measured: the
+   *  diagnostic probe burned an admin attempt and bought nothing. */
   async verifyPin(pin) {
     const bytes = Array.from(pin.toString()).map((c) => c.charCodeAt(0));
     while (bytes.length < 8) bytes.push(0x20);
-    try {
-      await this.send(this.apdu(0x00, 0x20, 0x00, 0x82, bytes));
-      return;
-    } catch (pw1Err) {
-      try {
-        await this.send(this.apdu(0x00, 0x20, 0x00, 0x83, bytes));
-        throw new Error(
-          "the typed PIN is the card's ADMIN PIN (the PW3's slot verified it) " +
-          "— the user PIN (the PW1) is a different value (the default 123456 " +
-          "unless changed). The PW1's verify burned an attempt (the SW " +
-          "0x" + (pw1Err.sw ? pw1Err.sw.toString(16).padStart(4, "0") : "????") + ")");
-      } catch (pw3Err) {
-        if (pw3Err.message && pw3Err.message.includes("ADMIN PIN")) throw pw3Err;
-        // The 0x83's didn't verify either — the admin's counter's state
-        // (a 63CX there = the counter's live read) rides the message.
-        const adminState = pw3Err.sw && (pw3Err.sw & 0xff00) === 0x6300
-          ? " (the admin's counter: 0x" + (pw3Err.sw & 0xff).toString(16) +
-            " — the " + (pw3Err.sw & 0xf) + " attempts left)"
-          : (pw3Err.sw ? " (the admin-slot's SW 0x" +
-            pw3Err.sw.toString(16).padStart(4, "0") + ")" : "");
-        const e = new Error(
-          "the PW1's verify rejected (the burn) — the typed PIN matches " +
-          "neither the user's nor the admin's slots" + adminState);
-        e.sw = pw1Err.sw;
-        throw e;
-      }
-    }
+    await this.send(this.apdu(0x00, 0x20, 0x00, 0x82, bytes));
   }
   async ensureDecVerified() {
     if (this.__pw1Verified) return true;
+    // THE SESSION'S BURN-GUARD: one prompt-cycle per PLUG-SESSION. A
+    // failed verify leaves the counter at its post-burn value — further
+    // guesses in the same session = the lock (the measured: ALL the
+    // user's attempts + an admin's attempt burned in one sitting). The
+    // retry = the re-plug (the fresh transport, the fresh instance).
+    if (this.__pw1Prompted) return false;
     if (!pinPromptHook) return false;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const pin = await pinPromptHook(attempt);
-      if (!pin) return false; // the declined
-      try {
-        await this.verifyPin(pin);
-        this.__pw1Verified = true;
-        return true;
-      } catch (e) {
-        if (e.sw && (e.sw & 0xff00) === 0x6300) {
-          const left = e.sw & 0xff;
-          if (left === 0) throw new Error(
-            "the OpenPGP PIN is blocked (the zero attempts left) — the reset " +
-            "code (the admin-less reset) or a re-plug into gpg is needed");
-          continue; // the retry (the counter rides the next prompt)
-        }
-        throw e;
+    this.__pw1Prompted = true;
+    const pin = await pinPromptHook(0);
+    if (!pin) return false; // the declined
+    try {
+      await this.verifyPin(pin);
+      this.__pw1Verified = true;
+      return true;
+    } catch (e) {
+      if (e.sw && (e.sw & 0xff00) === 0x6300 && (e.sw & 0xff) === 0) {
+        throw new Error(
+          "the OpenPGP PIN is blocked (the zero attempts left) — the unblock " +
+          "runs through the admin PIN (gpg's card-edit or ykman)");
       }
+      throw e;
     }
-    return false;
   }
   /** The composite 6E (the application related data): the chunked
    *  read, the TLV walk, the children mapped. THE YUBIKEY'S FIRMWARE
