@@ -13,7 +13,8 @@
   "permissions": [
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "management"
   ],
   "host_permissions": [
     "https://github.com/*",
