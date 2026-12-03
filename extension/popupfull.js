@@ -396,6 +396,12 @@ function renderList(query = "") {
 /** PUSH 2: the picked entry's secret decrypt → the fill → the wipe. */
 async function pick(entry) {
   try {
+    // THE CARD'S SWAP: the release (this flow's or the sync's) killed
+    // the session's captured transport — the fresh card goes into the
+    // session before the secret unwrap ("the api instance is already
+    // disposed", the measured).
+    const card = await ensureCard();
+    session.setCard(card);
     log("Touch the security key (the fill)…");
     const sec = await session.secretFor(entry.uuid);
     if (!sec) throw new Error("the entry's secret missing in the store");
