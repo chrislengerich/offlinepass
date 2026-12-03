@@ -105,6 +105,17 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
   const pkesks = packets.filter((pk) => pk.tag === 1);
   if (!pkesks.length) throw new DecryptError("no PKESK in the message");
   const message = await openpgp.readMessage({ binaryMessage: msgBytes });
+  // THE VERIFIED-KNOWN probe: the storage's pin-verified serial (the
+  // plug-session memory) matching this card = the PSO:DEC's touch-wait
+  // is expected on the first attempt — the touch timer arms; otherwise
+  // attempt-0 stays quiet (the PIN prompt may come first) and only the
+  // post-verify retry arms the timer.
+  let verifiedKnown = false;
+  try {
+    const { pinVerifiedSerial } = await chrome.storage.local.get("pinVerifiedSerial");
+    verifiedKnown = !!(pinVerifiedSerial && card.serial &&
+      pinVerifiedSerial === card.serial);
+  } catch (e) { /* the memory's absence = the quiet attempt-0 */ }
   // The BLANK CARD first (the paired-key interaction's discrimination):
   // the applet answers but the DEC slot holds no GPG key — the
   // initialize-the-key-set error, NOT a wrong-card complaint.
@@ -160,7 +171,10 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
       // hangs past 300ms is the card's blink-and-wait — the verify may
       // be remembered from an earlier surface (the same plug-session),
       // so the touch-wait can happen on the FIRST attempt too.
-      const touchTimer = setTimeout(() => touchNotify(true), 300);
+      let touchTimer = null;
+      if (verifiedKnown || a >= 1) {
+        touchTimer = setTimeout(() => touchNotify(true), 300);
+      }
       try {
         const m = await card.psodec(pkesk.mpiField, decKey);
         clearTimeout(touchTimer);

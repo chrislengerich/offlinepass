@@ -130,7 +130,7 @@ function unwrap(result, name) {
 }
 
 export class ConnectorTransport {
-  constructor(api, cardHandle, protocol, contextHandle, sendPciT0, sendPciT1, context) {
+  constructor(api, cardHandle, protocol, contextHandle, sendPciT0, sendPciT1, context, serial) {
     this.api = api;
     this.cardHandle = cardHandle;
     this.protocol = protocol;
@@ -138,6 +138,7 @@ export class ConnectorTransport {
     this.sendPciT0 = sendPciT0;
     this.sendPciT1 = sendPciT1;
     this.context = context;
+    this.serial = serial || null; // the walk's fingerprint (the 4F DO)
   }
 
   /** The card-layer interface: the APDU in, the response bytes out (the
@@ -429,5 +430,5 @@ export async function open(log = () => {}) {
   }
   return new ConnectorTransport(
     api, pick.cardHandle, pick.activeProtocol, contextHandle,
-    API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1, context);
+    API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1, context, pick.serial);
 }
