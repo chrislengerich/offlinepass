@@ -21,7 +21,9 @@ export async function openTransport(log = () => {}) {
   // THE LIFECYCLE TOGGLE FIRST: the Connector enabled before the
   // selection's attempts — the ping and the open test a RUNNING app,
   // not a disabled one (the measured silent-availability failure).
-  await setConnectorEnabled(true);
+  const toggled = await setConnectorEnabled(true);
+  log("the Connector toggle: " + (toggled ? "enabled" : "the toggle FAILED " +
+    "(is the Connector installed? the id: " + CONNECTOR_APP_ID.slice(0, 8) + "…)"));
   // THE WEBUSB FIRST: the granted device (no chooser), then the
   // chooser (the desktop route — and the ChromeOS's type:popup windows
   // can fail to display it, hence the Connector fallback).
@@ -38,7 +40,11 @@ export async function openTransport(log = () => {}) {
   }
   // THE CONNECTOR (the ChromeOS route): the ping probe + the PC/SC open.
   try {
-    if (await connectorAvailable()) {
+    const available = await connectorAvailable();
+    log("the Connector ping: " + (available ? "alive" : "NO RESPONSE — the app's " +
+      "service isn't running, or the installed app's id differs from " +
+      CONNECTOR_APP_ID.slice(0, 8) + "…"));
+    if (available) {
       log("the card: the Smart Card Connector transport");
       return await openConnector(log);
     }
