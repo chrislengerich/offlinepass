@@ -17,9 +17,80 @@ import { sealStore, sealPat, saveStore } from "./lib/sealstore.js";
 // verification (the card remembers it per plug-session) — the prompt =
 // the MVP dialog; the nicer inline input = a later polish.
 import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
+import { setReaderPickHook } from "./card/transport-connector.js";
 setPinPrompt(async (attempt) =>
   window.prompt("The OpenPGP user PIN" +
     (attempt > 0 ? ` (the attempt ${attempt + 1} — the card remembers the verification for this plug-session)` : "") + ":"));
+
+// THE TOUCH-PICK: when the bus carries several DEC-capable keys, the
+// user touches the intended one — the YubiKey's OTP slot types its
+// one-time password over HID (the default short-press config) and the
+// OTP's first 12 modhex chars encode the key's serial, matched against
+// the walk's per-reader serials. The serial buttons = the fallback
+// (the keys with the OTP slot disabled) and the decode calibration.
+setReaderPickHook(async (candidates) => new Promise((resolve) => {
+  const overlay = document.createElement("div");
+  overlay.style.cssText =
+    "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:999;" +
+    "display:flex;align-items:center;justify-content:center;";
+  const box = document.createElement("div");
+  box.style.cssText =
+    "background:#fff;color:#111;border-radius:8px;padding:16px;" +
+    "max-width:440px;font-family:sans-serif;";
+  box.innerHTML =
+    '<div style="font-weight:600;margin-bottom:8px">More than one DEC-capable key is plugged in</div>' +
+    '<div style="margin-bottom:8px">Touch the key you want to use, or click its serial:</div>';
+  const status = document.createElement("div");
+  status.style.cssText = "margin:8px 0;color:#555;min-height:1.2em";
+  box.appendChild(status);
+  const list = document.createElement("div");
+  for (const c of candidates) {
+    const b = document.createElement("button");
+    b.textContent = c.reader + " — the serial " + c.serial;
+    b.style.cssText = "display:block;width:100%;margin:4px 0;padding:8px;cursor:pointer";
+    b.onclick = () => { cleanup(); resolve(c); };
+    list.appendChild(b);
+  }
+  box.appendChild(list);
+  const cancel = document.createElement("button");
+  cancel.textContent = "Cancel";
+  cancel.style.cssText = "margin-top:8px;cursor:pointer";
+  cancel.onclick = () => { cleanup(); resolve(null); };
+  box.appendChild(cancel);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+
+  const MODHEX = "cbdefghijklnrtuv";
+  let acc = "";
+  const onKey = (ev) => {
+    if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); return; }
+    const ch = ev.key && ev.key.length === 1 ? ev.key.toLowerCase() : "";
+    if (!ch || !MODHEX.includes(ch)) return;
+    ev.preventDefault();
+    acc += ch;
+    status.textContent = "the touch heard: " + acc.length + "/12 chars…";
+    if (acc.length < 12) return;
+    const bytes = [];
+    for (let i = 0; i < 6; i++) {
+      bytes.push((MODHEX.indexOf(acc[2 * i]) << 4) | MODHEX.indexOf(acc[2 * i + 1]));
+    }
+    // The public ID's last 4 bytes = the serial (the Yubico's serial→
+    // public-ID mapping; the no-match keeps listening — the calibration).
+    const serialHex = bytes.slice(2).map((b) =>
+      b.toString(16).padStart(2, "0")).join("");
+    const m = candidates.find((c) => c.serial === serialHex);
+    if (m) { cleanup(); resolve(m); return; }
+    status.textContent = "the touch's ID decoded to the serial 0x" + serialHex +
+      " — no candidate matches it; use the buttons below" +
+      " (the candidates: " + candidates.map((c) => c.serial).join(", ") + ")";
+    acc = "";
+  };
+  const cleanup = () => {
+    document.removeEventListener("keydown", onKey, true);
+    overlay.remove();
+  };
+  document.addEventListener("keydown", onKey, true);
+}));
 
 
 const msg = document.getElementById("msg");

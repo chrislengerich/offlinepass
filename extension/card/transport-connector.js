@@ -35,6 +35,15 @@ async function lib() {
 
 export const CONNECTOR_APP_ID = "khpfeaanjngmcnplbdlpegiifgpfgdco";
 
+// THE READER-PICK HOOK (the pinPromptHook pattern): the UI surfaces set
+// it. It receives the DEC-capable candidates [{reader, serial}] when
+// the bus carries more than one and returns the chosen {reader, serial}
+// or null (declined). The onboard's hook = the touch-pick (the OTP
+// capture) with the serial buttons; the popup's = the serial buttons.
+let readerPickHook = null;
+export function setReaderPickHook(fn) { readerPickHook = fn; }
+function getReaderPickHook() { return readerPickHook; }
+
 /** THE LIFECYCLE TOGGLE: the extension enables the Connector when the
  *  card ops are needed and disables it after - a disabled extension's
  *  interfaces are released, so the OS's pcscd (the Linux container's
@@ -261,6 +270,7 @@ export async function open(log = () => {}) {
     return resp;
   };
   const attempts = [];
+  const candidates = []; // {reader, serial, cardHandle, activeProtocol}
   for (const reader of readers) {
     let cardHandle, activeProtocol;
     try {
@@ -296,24 +306,24 @@ export async function open(log = () => {}) {
           .map((b) => b.toString(16).padStart(2, "0")).join("");
       } catch (e) { /* the serial stays named-failed */ }
       // The DEC key's presence: the 7F49 read across the encodings.
-      let decStatus = null;
+      let decSw = null;
+      let decOk = false;
       for (const form of forms7f49) {
         const resp = await xmit(new Uint8Array(form));
         const sw = resp.length >= 2
           ? (resp[resp.length - 2] << 8) | resp[resp.length - 1] : 0;
-        if (sw === 0x9000 || (sw >> 8) === 0x61) {
-          log("the OpenPGP applet + the DEC key on: " + reader +
-            " (the serial " + serial + ", the protocol " +
-            (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
-          return new ConnectorTransport(
-            api, cardHandle, activeProtocol, contextHandle,
-            API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
-        }
-        decStatus = "0x" + sw.toString(16).padStart(4, "0");
+        if (sw === 0x9000 || (sw >> 8) === 0x61) { decOk = true; break; }
+        decSw = "0x" + sw.toString(16).padStart(4, "0");
+      }
+      if (decOk) {
+        log("the OpenPGP applet + the DEC key on: " + reader +
+          " (the serial " + serial + ", the protocol " +
+          (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
+        candidates.push({ reader, serial, cardHandle, activeProtocol });
+        continue; // the handle stays open — the pick decides below
       }
       attempts.push(reader + ": the applet present (the serial " + serial +
-        ") but the DEC pubkey read failed — the SWs across the encodings: " +
-        decStatus + " (and the earlier forms' the same-or-named)");
+        ") but the DEC pubkey read failed (the last SW " + decSw + ")");
     } catch (e) {
       attempts.push(reader + ": " + e.message);
     }
@@ -321,7 +331,41 @@ export async function open(log = () => {}) {
       await api.SCardDisconnect(cardHandle, SCARD_LEAVE_CARD);
     } catch (e) { /* the probe handle's cleanup is best-effort */ }
   }
-  throw new Error(
-    "no reader carries the OpenPGP applet with the DEC key — " +
-    attempts.join("; "));
+  if (!candidates.length) {
+    throw new Error(
+      "no reader carries the OpenPGP applet with the DEC key — " +
+      attempts.join("; "));
+  }
+  // THE PICK: one candidate = silent; several = the user's call (the
+  // touch-pick in the onboard, the serial buttons in the popup).
+  let pick = candidates[0];
+  if (candidates.length > 1) {
+    const hook = getReaderPickHook();
+    log("the DEC-capable keys: " +
+      candidates.map((c) => c.reader + " (the serial " + c.serial + ")").join(", "));
+    const chosen = hook
+      ? await hook(candidates.map(({ reader, serial }) => ({ reader, serial })))
+      : null;
+    const matched = chosen && candidates.find((c) =>
+      c.serial === chosen.serial || c.reader === chosen.reader);
+    if (!matched) {
+      for (const c of candidates) {
+        try { await api.SCardDisconnect(c.cardHandle, SCARD_LEAVE_CARD); }
+        catch (e) { /* the cleanup */ }
+      }
+      throw new Error("the key pick was declined or unmatched — " +
+        "the candidates: " +
+        candidates.map((c) => c.reader + " (the serial " + c.serial + ")").join(", "));
+    }
+    pick = matched;
+    log("the picked key: " + pick.reader + " (the serial " + pick.serial + ")");
+  }
+  for (const c of candidates) {
+    if (c === pick) continue;
+    try { await api.SCardDisconnect(c.cardHandle, SCARD_LEAVE_CARD); }
+    catch (e) { /* the cleanup */ }
+  }
+  return new ConnectorTransport(
+    api, pick.cardHandle, pick.activeProtocol, contextHandle,
+    API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
 }

@@ -29,9 +29,8 @@ const OPENPGP_AID = [0xd2, 0x76, 0x00, 0x01, 0x24, 0x01];
 let pinPromptHook = null;
 export function setPinPrompt(fn) { pinPromptHook = fn; }
 
-// THE CARD DEBUG HOOK: the raw exchanges' hex routed into the UI's
-// status log (the round-trip diagnostics - the 0x6700-class mysteries
-// answer only with the raw bytes visible).
+// THE CARD DEBUG HOOK (the pinPromptHook pattern): the raw exchanges'
+// hex routed into the UI's status log (the round-trip diagnostics).
 let cardDebugHook = null;
 export function setCardDebug(fn) { cardDebugHook = fn; }
 function cardDebug(s) { if (cardDebugHook) cardDebugHook(s); }
