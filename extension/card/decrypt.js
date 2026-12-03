@@ -155,13 +155,16 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
     // unplug (so the NEXT decryptWithCard goes straight through).
     let attempts = 2;
     for (let a = 0; a < attempts; a++) {
-      // THE TOUCH INTERSTITIAL: the post-verify retry's PSO:DEC is the
-      // exchange the card's touch policy gates — the card blinks and
-      // waits; the overlay tells the user what the LED is asking for.
-      const touchWait = a >= 1;
-      if (touchWait) touchNotify(true);
+      // THE TOUCH INTERSTITIAL, DELAY-BASED: a fast-fail PSO:DEC (the
+      // fresh-session's 6982/6600) shows no overlay; an exchange that
+      // hangs past 300ms is the card's blink-and-wait — the verify may
+      // be remembered from an earlier surface (the same plug-session),
+      // so the touch-wait can happen on the FIRST attempt too.
+      const touchTimer = setTimeout(() => touchNotify(true), 300);
       try {
         const m = await card.psodec(pkesk.mpiField, decKey);
+        clearTimeout(touchTimer);
+        touchNotify(false);
         // The response's shape: the older applets = the PKCS#1 type-2 block
         // (the RSA: the modulus length); the newer = the unpadded M. Strip
         // when the size says so (the same rule the Android's factory uses).
@@ -176,7 +179,6 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
           sessionKeys: [{ data: key, algorithm: name }],
           format: "binary",
         });
-        touchNotify(false); // the exchange's success
         return result;
       } catch (e) {
         const needsPw1 = a === 0 && e.sw && (e.sw === 0x6982 || e.sw === 0x6985 ||
