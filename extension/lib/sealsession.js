@@ -14,6 +14,10 @@
 import { unsealManifest, unsealSecret } from "./sealstore.js";
 
 export function createSession(store, card, log = () => {}) {
+  let cardRef = card;  // THE SWAPPABLE CARD: a release kills the old
+                       // transport's API instance ("the api instance is
+                       // already disposed", the measured) — the flows
+                       // swap in the fresh card before the next unwrap.
   let manifest = null; // push 1's product — the metadata working set
   let ops = 0;         // the unwrap count (the card-touch accounting)
 
@@ -21,10 +25,13 @@ export function createSession(store, card, log = () => {}) {
     get ops() { return ops; },
     get manifest() { return manifest; },
 
+    /** The card's swap: the old transport died with the release. */
+    setCard(c) { cardRef = c; },
+
     /** Push 1 (or the cache): the manifest once per session. */
     async ensureManifest() {
       if (manifest) return manifest;
-      manifest = await unsealManifest(store, card, log);
+      manifest = await unsealManifest(store, cardRef, log);
       ops++;
       return manifest;
     },
@@ -34,7 +41,7 @@ export function createSession(store, card, log = () => {}) {
      *  value; the session never retains it. */
     async secretFor(uuid) {
       if (!manifest) throw new Error("the session not opened — the manifest first");
-      const s = await unsealSecret(store, uuid, card, log);
+      const s = await unsealSecret(store, uuid, cardRef, log);
       ops++;
       return s;
     },
