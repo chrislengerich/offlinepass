@@ -133,6 +133,23 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
   out.fetched = true;
   await scrubConfigAuth(fsp, dir);
 
+  // THE PULL-FIRST: the remote may have advanced since the local repo
+  // was initialized (the measured push-rejected-as-non-fast-forward) —
+  // the local branch fast-forwards to the remote's head so the commit
+  // made below descends from it and the push is accepted. A diverged
+  // local branch (local commits ahead) fails the FF and keeps the
+  // old push-retry behavior rather than a force.
+  try {
+    onLog("pulling the remote's head (fast-forward)…");
+    await git.pull({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir,
+      ref: "main", fastForwardOnly: true,
+      onAuth: () => ({ username: "x", password: token }) });
+    onLog("the local branch is at the remote's head");
+  } catch (e) {
+    onLog("the pull: " + (e && e.message || e) + " — proceeding");
+  }
+  await scrubConfigAuth(fsp, dir);
+
   // The local vault's plaintext (the decrypted on demand).
   let localPlain = null, hasLocal = false;
   try {
