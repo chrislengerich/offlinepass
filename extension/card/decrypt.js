@@ -117,6 +117,26 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
         "'Initialize the security key (OpenPGP key set)' section",
       { cause: e });
   }
+  // THE RECIPIENT GATE (the burn-saver): the card's DEC fingerprint vs
+  // the PKESKs' key IDs — a mismatch stops cold BEFORE any verify APDU
+  // (the wrong card must never burn a PIN attempt; the measured: two
+  // burns on a card that wasn't the vault's recipient). The DEC's
+  // fingerprint comes from the composite's C5 (the individual reads =
+  // the firmware-refused); the PKESK's key ID = its last 8 bytes.
+  if (decKey.decFingerprint) {
+    const decTail = Array.from(decKey.decFingerprint.slice(12, 20))
+      .map((b) => b.toString(16).padStart(2, "0")).join("").toLowerCase();
+    const pkeskIds = pkesks.map((pk) => {
+      const parsed = parsePkesk(pk.body);
+      return parsed ? parsed.keyId?.toLowerCase?.() ?? null : null;
+    }).filter(Boolean);
+    if (pkeskIds.length && !pkeskIds.some((id) => id.endsWith(decTail))) {
+      throw new DecryptError(
+        "this card's DEC key (the fingerprint tail " + decTail + ") is not " +
+        "the vault's recipient (" + pkeskIds.join(", ") + ") — plug the key " +
+        "the vault was sealed to; no PIN was asked");
+    }
+  }
   onLog(`the PKESKs: ${pkesks.length}; the DEC slot: ${decKey.rsa ? `RSA-${decKey.modulusLen * 8}` : "EC"}`);
 
   const lastError = [];
