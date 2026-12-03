@@ -71,7 +71,12 @@ export class OpenPgpCard {
   async send(apdu) {
     const resp = await this.ccid.xfrBlock(apdu);
     if (resp.length < 2) throw new Error("the empty card response");
-    cardDebug("APDU> " + hex(apdu) + "  RSP< " + hex(resp, 16));
+    // THE VERIFY'S REDACTION: the INS 0x20 = the PIN verify — its data
+    // IS the PIN — never in the logs (the measured leak in the debug
+    // lines; the user's pin belongs to the card alone).
+    cardDebug("APDU> " + (apdu[1] === 0x20
+      ? hex(apdu.slice(0, 5)) + " [the pin redacted]"
+      : hex(apdu)) + "  RSP< " + hex(resp, 16));
     const sw = (resp[resp.length - 2] << 8) | resp[resp.length - 1];
     if (sw === 0x9000) return resp.slice(0, resp.length - 2);
     // 6Cxx = the wrong Le - the card names the right one; re-send with it.
