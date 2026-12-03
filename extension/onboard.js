@@ -301,8 +301,10 @@ document.getElementById("btn_key").addEventListener("click", async (e) => {
     log(`The key is authorized (applet ${ver}).`, true);
   } catch (err) {
     log("The key step failed: " + (err && err.message || err.name || err));
+  } finally {
+    releaseCard(); // the flow's end: the CCID's back to the container
+    e.target.disabled = false;
   }
-  e.target.disabled = false;
 });
 
 // -- step 3: the sync + the seal ------------------------------------------
@@ -348,8 +350,10 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
       ? "GitHub rejected the token (401) — the PAT's Repository access " +
         "and the Contents permission are the usual cause."
       : "The sync failed: " + m);
+  } finally {
+    releaseCard(); // the flow's end: the CCID's back to the container
+    e.target.disabled = false;
   }
-  e.target.disabled = false;
 });
 
 document.getElementById("lnk_adv").addEventListener("click", (e) => {
