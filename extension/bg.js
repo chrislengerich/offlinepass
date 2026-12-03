@@ -23,17 +23,27 @@ import { routePage } from "./lib/route.js";
 let lastClick = 0;
 const EXT_PAGES = new Set(["popup.html", "onboard.html", "app.html", "scan.html"]);
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === "release-card") {
     // THE SETTING'S GATE: the autoReleaseCard (the default on = the
     // undefined) — the off = the no release (the card stays held).
+    // THE RESPONSE HELD (return true): the fire-and-forget shape left
+    // the sender's channel unanswered, which Chrome surfaces as the
+    // unchecked "Could not establish connection" lastError (measured).
     chrome.storage.local.get("autoReleaseCard").then((store) => {
-      if (store.autoReleaseCard === false) return;
+      if (store.autoReleaseCard === false) {
+        sendResponse({ ok: true, skipped: true });
+        return null;
+      }
       return import("./card/transport-connector.js")
-        .then((m) => m.setConnectorEnabled(false));
-    }).catch(() => {});
+        .then((m) => m.setConnectorEnabled(false))
+        .then(() => sendResponse({ ok: true }));
+    }).catch(() => {
+      try { sendResponse({ ok: false }); } catch (e) { /* the channel's gone */ }
+    });
+    return true; // the async sendResponse
   }
-  return false; // no async sendResponse — the sender's promise rejects, caught
+  return false; // the unknown types: no response — the senders catch
 });
 
 chrome.action.onClicked.addListener(async (tab) => {
