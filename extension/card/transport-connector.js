@@ -32,6 +32,29 @@ async function lib() {
 }
 
 export const CONNECTOR_APP_ID = "khpfeaanjngmcnplbdlpegiifgpfgdco";
+
+/** THE LIFECYCLE TOGGLE: the extension enables the Connector when the
+ *  card ops are needed and disables it after - a disabled extension's
+ *  interfaces are released, so the OS's pcscd (the Linux container's
+ *  gpg) reclaims the CCID interface between uses. Requires the
+ *  "management" permission. */
+export async function connectorEnabled() {
+  try {
+    const info = await chrome.management.get(CONNECTOR_APP_ID);
+    return !!info.enabled;
+  } catch (e) { return false; } // not installed = not enabled
+}
+
+export async function setConnectorEnabled(enabled) {
+  try {
+    await chrome.management.setEnabled(CONNECTOR_APP_ID, enabled);
+    return true;
+  } catch (e) {
+    // The not-installed Connector = the toggle no-op (the transport's
+    // error carries the honest "not installed" message anyway).
+    return false;
+  }
+}
 const CLIENT_TITLE = "offlinepass";
 
 const SCARD_SHARE_SHARED = 2;
