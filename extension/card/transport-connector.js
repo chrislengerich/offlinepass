@@ -168,8 +168,16 @@ export async function connectorAvailable() {
  *  NAMED errors when the Connector's absent or no reader holds a card. */
 export async function open(log = () => {}) {
   log("connecting to the Smart Card Connector app...");
+  // THE LAZY LOAD: the open path was reading the module variable directly
+  // without ever invoking lib() - the loader never ran and the variable
+  // stayed null (the measured "Cannot read properties of null (reading
+  // 'PcscLiteClient')"). Await the loader first; it applies the module
+  // export and the globalThis fallback with the named diagnostic.
+  const GSC = await lib();
+  log("the client library loaded via " +
+    (GSC === globalThis.GoogleSmartCard ? "globalThis" : "the module export"));
   const api = await new Promise((resolve, reject) => {
-    const context = new GoogleSmartCard.PcscLiteClient.Context(
+    const context = new GSC.PcscLiteClient.Context(
       CLIENT_TITLE, CONNECTOR_APP_ID);
     context.addOnInitializedCallback((api) => resolve(api));
     context.addOnDisposeCallback(() =>
