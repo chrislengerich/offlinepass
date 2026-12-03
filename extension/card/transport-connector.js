@@ -256,12 +256,6 @@ export async function open(log = () => {}) {
   const SELECT_AID = new Uint8Array([
     0x00, 0xA4, 0x04, 0x00, 0x06, 0xD2, 0x76, 0x00, 0x01, 0x24, 0x01, 0x00]);
   const READ_AID = new Uint8Array([0x00, 0xCA, 0x00, 0x4F, 0x00]);
-  const forms7f49 = [
-    [0x00, 0xCA, 0x7F, 0x49, 0x00],
-    [0x00, 0xCA, 0x7F, 0x49],
-    [0x00, 0xCA, 0x7F, 0x49, 0x00, 0x00, 0x00],
-    [0x00, 0xCA, 0x7F, 0x49, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
-  ];
   const tlvStrip = (resp, tagHi, tagLo) => {
     if (tagHi && resp[0] === tagHi && resp[1] === tagLo) {
       return resp.slice(4, 4 + ((resp[2] << 8) | resp[3]));
@@ -285,35 +279,85 @@ export async function open(log = () => {}) {
     try {
       const sendPci = activeProtocol === SCARD_PROTOCOL_T1
         ? API_CLASS.SCARD_PCI_T1 : API_CLASS.SCARD_PCI_T0;
-      const xmit = async (apdu) => new Uint8Array(
-        (unwrap(await api.SCardTransmit(cardHandle, sendPci, apdu.slice().buffer),
+      // The transmit with the 61xx chunk-loop: the long DOs (the
+      // composite 6E = 315B) arrive 256 bytes at a time with the
+      // remaining-count SW - the GET RESPONSE reassembly (the measured
+      // 613b tail).
+      const xmit = async (apdu) => {
+        let resp = new Uint8Array((unwrap(
+          await api.SCardTransmit(cardHandle, sendPci, apdu.slice().buffer),
           "the probe transmit"))[1]);
-      const selResp = await xmit(SELECT_AID);
-      const selSw = selResp.length >= 2
-        ? (selResp[selResp.length - 2] << 8) | selResp[selResp.length - 1] : 0;
-      if (selSw !== 0x9000 && (selSw >> 8) !== 0x61) {
+        const swOf = (r) => r.length >= 2
+          ? (r[r.length - 2] << 8) | r[r.length - 1] : 0;
+        const out = Array.from(resp.slice(0, resp.length - 2));
+        let sw = swOf(resp);
+        let guard = 0;
+        while ((sw >> 8) === 0x61 && guard++ < 16) {
+          resp = new Uint8Array((unwrap(
+            await api.SCardTransmit(cardHandle, sendPci,
+              new Uint8Array([0x00, 0xC0, 0x00, 0x00, sw & 0xFF]).slice().buffer),
+            "the probe GET RESPONSE"))[1]);
+          out.push(...resp.slice(0, resp.length - 2));
+          sw = swOf(resp);
+        }
+        return { data: new Uint8Array(out), sw };
+      };
+      const sel = await xmit(SELECT_AID);
+      if (sel.sw !== 0x9000 && (sel.sw >> 8) !== 0x61) {
         attempts.push(reader + ": the OpenPGP SELECT returned 0x" +
-          selSw.toString(16).padStart(4, "0"));
+          sel.sw.toString(16).padStart(4, "0"));
         continue;
       }
       // The serial from the 4F DO — the working read (the measured).
       let serial = "(the read failed)";
       try {
-        const aidResp = await xmit(READ_AID);
+        const aid = await xmit(READ_AID);
         const aidValue = tlvStrip(
-          aidResp.slice(0, aidResp.length - 2), 0x00, 0x4F);
+          aid.data.slice(0, aid.data.length - 2), 0x00, 0x4F);
         serial = Array.from(aidValue.slice(10, 14))
           .map((b) => b.toString(16).padStart(2, "0")).join("");
       } catch (e) { /* the serial stays named-failed */ }
-      // The DEC key's presence: the 7F49 read across the encodings.
-      const sws = [];
+      // THE DEC PRESENCE VIA THE COMPOSITE 6E: this firmware refuses
+      // the individual DO reads (the C0/C5/7F49 = 6B00 across every
+      // encoding — the measured) while the composite serves them all
+      // (the 61xx-chunked). The C5's DEC fingerprint (the value's
+      // bytes 20–40) non-zero = the DEC key set.
       let decOk = false;
-      for (const form of forms7f49) {
-        const resp = await xmit(new Uint8Array(form));
-        const sw = resp.length >= 2
-          ? (resp[resp.length - 2] << 8) | resp[resp.length - 1] : 0;
-        if (sw === 0x9000 || (sw >> 8) === 0x61) { decOk = true; break; }
-        sws.push("0x" + sw.toString(16).padStart(4, "0"));
+      let decNote = "";
+      try {
+        const comp = await xmit(new Uint8Array([0x00, 0xCA, 0x00, 0x6E, 0x00]));
+        const body = tlvStrip(
+          comp.data.slice(0, comp.data.length - 2), 0x00, 0x6E);
+        // The 73 (the discretionary) block's inner walk → the C5.
+        let p = 0, c5 = null;
+        while (p + 2 <= body.length) {
+          let tag = body[p++];
+          if ((tag & 0x1f) === 0x1f) tag = (tag << 8) | body[p++];
+          let len = body[p++];
+          if (len & 0x80) {
+            const n = len & 0x7f; len = 0;
+            for (let i = 0; i < n; i++) len = (len << 8) | body[p++];
+          }
+          const val = body.slice(p, p + len); p += len;
+          if (tag === 0x73) {
+            let q = 0;
+            while (q + 2 <= val.length) {
+              let t2 = val[q++];
+              if ((t2 & 0x1f) === 0x1f) t2 = (t2 << 8) | val[q++];
+              let l2 = val[q++];
+              if (l2 & 0x80) {
+                const n2 = l2 & 0x7f; l2 = 0;
+                for (let i = 0; i < n2; i++) l2 = (l2 << 8) | val[q++];
+              }
+              if (t2 === 0xc5) c5 = val.slice(q, q + l2);
+              q += l2;
+            }
+          }
+        }
+        if (c5 && !c5.slice(20, 40).every((b) => b === 0)) decOk = true;
+        else decNote = " (the composite's C5 shows no DEC fingerprint)";
+      } catch (e) {
+        decNote = " (the composite 6E read failed: " + (e.message || e) + ")";
       }
       if (decOk) {
         log("the OpenPGP applet + the DEC key on: " + reader +
@@ -322,23 +366,8 @@ export async function open(log = () => {}) {
         candidates.push({ reader, serial, cardHandle, activeProtocol });
         continue; // the handle stays open — the pick decides below
       }
-      // THE DIAGNOSTIC PASS: the tag's rejected in every encoding — ask
-      // the neighbors. The C0 (the extended capabilities — whether the
-      // extended APDUs are even claimed), the C5 (the fingerprints —
-      // the DEC key's presence without the 7F49), the 6E (the app data).
-      const probe = async (tH, tL) => {
-        try {
-          const resp = await xmit(new Uint8Array([0x00, 0xca, tH, tL, 0x00]));
-          return Array.from(resp).map((b) => b.toString(16).padStart(2, "0")).join(" ");
-        } catch (e) {
-          const m = /0x[0-9a-f]{4}/.exec(e && e.message || "");
-          return "the SW " + (m ? m[0] : "?");
-        }
-      };
       attempts.push(reader + ": the applet present (the serial " + serial +
-        ") but the DEC pubkey read failed — the SWs per encoding: " +
-        sws.join(", ") + "; C0=" + await probe(0x00, 0xc0) +
-        " C5=" + await probe(0x00, 0xc5) + " 6E=" + await probe(0x00, 0x6e));
+        ") but the DEC fingerprint absent via the composite" + decNote);
     } catch (e) {
       attempts.push(reader + ": " + e.message);
     }
