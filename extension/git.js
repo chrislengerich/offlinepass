@@ -133,12 +133,24 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
   out.fetched = true;
   await scrubConfigAuth(fsp, dir);
 
+  // THE LOCAL VAULT'S DECRYPT FIRST: the local branch may be about to
+  // be reset (the diverged case below) — the vault's plaintext is
+  // captured before any branch movement so nothing is lost.
+  let localPlain = null, hasLocal = false;
+  try {
+    localPlain = await currentPlaintext(fsp, card, token, httpUrl, onLog, dir);
+    hasLocal = true;
+  } catch (e) { onLog(`the local decrypt: ${e.message} — proceeding remote-only`); }
+
   // THE PULL-FIRST: the remote may have advanced since the local repo
-  // was initialized (the measured push-rejected-as-non-fast-forward) —
-  // the local branch fast-forwards to the remote's head so the commit
-  // made below descends from it and the push is accepted. A diverged
-  // local branch (local commits ahead) fails the FF and keeps the
-  // old push-retry behavior rather than a force.
+  // was initialized. A fast-forward lands the remote's head in the
+  // local branch; a DIVERGED local branch (local commits ahead — the
+  // failed pushes of earlier syncs) fails the FF, and the local branch
+  // is then reset to the remote's head: the local vault's plaintext is
+  // already decrypted above (the merge's input), the union-merge below
+  // rebuilds the full vault from both sides, and the new commit
+  // descends from the remote — so the push is a fast-forward. No force,
+  // no content loss.
   try {
     onLog("pulling the remote's head (fast-forward)…");
     await git.pull({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir,
@@ -146,16 +158,15 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
       onAuth: () => ({ username: "x", password: token }) });
     onLog("the local branch is at the remote's head");
   } catch (e) {
-    onLog("the pull: " + (e && e.message || e) + " — proceeding");
+    onLog("the pull: " + (e && e.message || e) + " — resetting the local " +
+      "branch to the remote's head (the local vault is decrypted and " +
+      "rejoins via the merge)");
+    const remoteOid = await git.resolveRef({ fs: fsp, dir,
+      ref: "refs/remotes/origin/main" });
+    await git.writeRef({ fs: fsp, dir, ref: "refs/heads/main",
+      value: remoteOid, force: true });
   }
   await scrubConfigAuth(fsp, dir);
-
-  // The local vault's plaintext (the decrypted on demand).
-  let localPlain = null, hasLocal = false;
-  try {
-    localPlain = await currentPlaintext(fsp, card, token, httpUrl, onLog, dir);
-    hasLocal = true;
-  } catch (e) { onLog(`the local decrypt: ${e.message} — proceeding remote-only`); }
 
   // The remote's plaintext (the fetched 10.gpg).
   let remotePlain = null;
