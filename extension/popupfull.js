@@ -176,7 +176,6 @@ function downloadLogs() {
 
 /** The card acquisition (the app.js pattern): the paired device or the
  *  WebUSB request prompt. */
-let openCard = null; // the last-open card — releaseConnector() closes it
 async function ensureCard() {
   // THE LIFECYCLE TOGGLE: the Connector enabled for the card ops'
   // duration, disabled at each flow's end — the CCID released for the
@@ -186,16 +185,9 @@ async function ensureCard() {
   const { OpenPgpCard } = await import("./card/openpgp.js");
   const card = await OpenPgpCard.open(log);
   await card.select();
-  openCard = card;
   return card;
 }
 async function releaseConnector() {
-  try {
-    if (openCard) {
-      await openCard.close(); // the transport's disconnect + the Context's dispose
-    }
-  } catch (e) { /* the best-effort release */ }
-  openCard = null;
   try {
     const { setConnectorEnabled } = await import("./card/transport-connector.js");
     await setConnectorEnabled(false);
