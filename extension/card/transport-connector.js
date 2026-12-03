@@ -236,13 +236,30 @@ export async function open(log = () => {}) {
       "the export path GoogleSmartCard.PcscLiteClient.API is incomplete");
   }
 
-  // THE READER WALK: the YubiKey's CCID exposes multiple slots (and the
-  // user's bus may carry more than one key) - only one carries the
-  // OpenPGP applet; the rest answer the SELECT with 0x6A82 file-not-
-  // found (the measured). Probe each reader with the AID SELECT and
-  // keep the one that answers present.
+  // THE READER WALK: the bus may carry several keys and the CCID
+  // exposes multiple reader entries — only one reader is BOTH the
+  // OpenPGP applet AND the DEC key set. Per reader: the SELECT, then
+  // the serial from the 4F DO (the single-byte tag, P1=00 P2=4F — the
+  // measured working form), then the 7F49 DEC-pubkey read (the ladder:
+  // the short Le, the bare, the extended Le, the Lc+Le — the YubiKey
+  // answers the mis-sized forms with 6B00/6700). The serials land in
+  // the log — the user matches them against the intended key.
   const SELECT_AID = new Uint8Array([
     0x00, 0xA4, 0x04, 0x00, 0x06, 0xD2, 0x76, 0x00, 0x01, 0x24, 0x01, 0x00]);
+  const READ_AID = new Uint8Array([0x00, 0xCA, 0x00, 0x4F, 0x00]);
+  const forms7f49 = [
+    [0x00, 0xCA, 0x7F, 0x49, 0x00],
+    [0x00, 0xCA, 0x7F, 0x49],
+    [0x00, 0xCA, 0x7F, 0x49, 0x00, 0x00, 0x00],
+    [0x00, 0xCA, 0x7F, 0x49, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+  ];
+  const tlvStrip = (resp, tagHi, tagLo) => {
+    if (tagHi && resp[0] === tagHi && resp[1] === tagLo) {
+      return resp.slice(4, 4 + ((resp[2] << 8) | resp[3]));
+    }
+    if (!tagHi && resp[0] === tagLo) return resp.slice(2, 2 + resp[1]);
+    return resp;
+  };
   const attempts = [];
   for (const reader of readers) {
     let cardHandle, activeProtocol;
@@ -258,23 +275,45 @@ export async function open(log = () => {}) {
     try {
       const sendPci = activeProtocol === SCARD_PROTOCOL_T1
         ? API_CLASS.SCARD_PCI_T1 : API_CLASS.SCARD_PCI_T0;
-      const result = await api.SCardTransmit(
-        cardHandle, sendPci, SELECT_AID.slice().buffer);
-      // The Transmit result spreads (recvPci, responseData) - the data
-      // is the SECOND rest arg (the xfrBlock's destructure, applied).
-      const [, responseData] = unwrap(result, "the probe SELECT");
-      const bytes = new Uint8Array(responseData);
-      const sw = bytes.length >= 2
-        ? (bytes[bytes.length - 2] << 8) | bytes[bytes.length - 1] : 0;
-      if (sw === 0x9000 || (sw >> 8) === 0x61) {
-        log("the OpenPGP applet on: " + reader + " (the protocol " +
-          (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
-        return new ConnectorTransport(
-          api, cardHandle, activeProtocol, contextHandle,
-          API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
+      const xmit = async (apdu) => new Uint8Array(
+        (unwrap(await api.SCardTransmit(cardHandle, sendPci, apdu.slice().buffer),
+          "the probe transmit"))[1]);
+      const selResp = await xmit(SELECT_AID);
+      const selSw = selResp.length >= 2
+        ? (selResp[selResp.length - 2] << 8) | selResp[selResp.length - 1] : 0;
+      if (selSw !== 0x9000 && (selSw >> 8) !== 0x61) {
+        attempts.push(reader + ": the OpenPGP SELECT returned 0x" +
+          selSw.toString(16).padStart(4, "0"));
+        continue;
       }
-      attempts.push(reader + ": the OpenPGP SELECT returned 0x" +
-        sw.toString(16).padStart(4, "0"));
+      // The serial from the 4F DO — the working read (the measured).
+      let serial = "(the read failed)";
+      try {
+        const aidResp = await xmit(READ_AID);
+        const aidValue = tlvStrip(
+          aidResp.slice(0, aidResp.length - 2), 0x00, 0x4F);
+        serial = Array.from(aidValue.slice(10, 14))
+          .map((b) => b.toString(16).padStart(2, "0")).join("");
+      } catch (e) { /* the serial stays named-failed */ }
+      // The DEC key's presence: the 7F49 read across the encodings.
+      let decStatus = null;
+      for (const form of forms7f49) {
+        const resp = await xmit(new Uint8Array(form));
+        const sw = resp.length >= 2
+          ? (resp[resp.length - 2] << 8) | resp[resp.length - 1] : 0;
+        if (sw === 0x9000 || (sw >> 8) === 0x61) {
+          log("the OpenPGP applet + the DEC key on: " + reader +
+            " (the serial " + serial + ", the protocol " +
+            (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
+          return new ConnectorTransport(
+            api, cardHandle, activeProtocol, contextHandle,
+            API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
+        }
+        decStatus = "0x" + sw.toString(16).padStart(4, "0");
+      }
+      attempts.push(reader + ": the applet present (the serial " + serial +
+        ") but the DEC pubkey read failed — the SWs across the encodings: " +
+        decStatus + " (and the earlier forms' the same-or-named)");
     } catch (e) {
       attempts.push(reader + ": " + e.message);
     }
@@ -282,5 +321,7 @@ export async function open(log = () => {}) {
       await api.SCardDisconnect(cardHandle, SCARD_LEAVE_CARD);
     } catch (e) { /* the probe handle's cleanup is best-effort */ }
   }
-  throw new Error("no reader carries the OpenPGP applet — " + attempts.join("; "));
+  throw new Error(
+    "no reader carries the OpenPGP applet with the DEC key — " +
+    attempts.join("; "));
 }
