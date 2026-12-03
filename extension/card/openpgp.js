@@ -206,14 +206,18 @@ export class OpenPgpCard {
 
   /** The PW1 verify, the decrypt-capable flavor (the P2=0x82; the PIN =
    *  the ASCII digits, the space-padded to 8). */
-  /** The PW1's verify — ONE APDU PER TYPING, the 0x82 slot (the spec
-   *  v3's "the PW1 for the other PSOs" — the decrypt's session). THE
-   *  ADMIN'S SLOT (0x83) IS NEVER TOUCHED — the measured: the
-   *  diagnostic probe burned an admin attempt and bought nothing. */
+  /** The PW1's verify — the PIN's block = THE KDF-DERIVED (the
+   *  default = the raw UTF-8 bytes with the EXACT length — the
+   *  space-padded 8-byte block was the measured 6982-everywhere bug),
+   *  the slot = the 0x82 (the YubiKit's extended/decrypt-session's
+   *  PW1: the P2 = 0x81 + the mode). THE ADMIN'S SLOT (0x83) IS NEVER
+   *  TOUCHED — the measured: the diagnostic probe burned an admin
+   *  attempt and bought nothing. */
   async verifyPin(pin) {
-    const bytes = Array.from(pin.toString()).map((c) => c.charCodeAt(0));
-    while (bytes.length < 8) bytes.push(0x20);
-    await this.send(this.apdu(0x00, 0x20, 0x00, 0x82, bytes));
+    const d = await this.compositeDo();
+    const pinBlock = await this.derivePin(d["7f74"], "user", pin);
+    await this.send(new Uint8Array([
+      0x00, 0x20, 0x00, 0x82, pinBlock.length, ...pinBlock]));
   }
   async ensureDecVerified() {
     if (this.__pw1Verified) return true;
@@ -241,11 +245,14 @@ export class OpenPgpCard {
     }
   }
   /** The composite 6E (the application related data): the chunked
-   *  read, the TLV walk, the children mapped. THE YUBIKEY'S FIRMWARE
-   *  GAP: the individual DO reads (the C0/C5/7F49) are refused with
-   *  0x6B00 in every encoding while the composite serves them all
+   *  read, the TLV walk, the children mapped — cached per instance
+   *  (the verify path reads it for the KDF-DO; the chunked read = 2
+   *  APDUs per call — the cache keeps the ceremony lean). THE YUBIKEY'S
+   *  FIRMWARE GAP: the individual DO reads (the C0/C5/7F49) are refused
+   *  with 0x6B00 in every encoding while the composite serves them all
    *  (the measured) — gpg's scdaemon works around it the same way. */
   async compositeDo() {
+    if (this.__composite) return this.__composite;
     const resp = await this.send(new Uint8Array([0x00, 0xca, 0x00, 0x6e, 0x00]));
     if (resp[0] !== 0x6e) throw new Error("the composite 6E came back unshaped");
     const len = (resp[2] << 8) | resp[3];
@@ -267,7 +274,59 @@ export class OpenPgpCard {
       }
     };
     walk(body, out);
+    this.__composite = out;
     return out;
+  }
+
+  /** The KDF-DO's (the 7F74's) PIN derivation — the port of the
+   *  YubiKit's Kdf.java (the working reference; the measured-6982s:
+   *  the space-padded raw PIN ≠ the card's stored hash). The "none"
+   *  algorithm = the raw UTF-8 bytes (NO 8-byte pad — the pad was the
+   *  bug); the IterSaltedS2k (the algorithm 3) = the RFC 4880's
+   *  §3.7.1.3's iterated-salted hash — the iterationCount = the TOTAL
+   *  bytes fed to the digest (the salt || pin always hashed whole),
+   *  realized as the one-shot digest of the concatenation (the SHA =
+   *  streaming-deterministic). The pw = "user"|"admin"|"reset" picks
+   *  the salt (the missing per-PW salts fall back to the user's). */
+  async derivePin(kdfDo, pw, pin) {
+    const pinBytes = new TextEncoder().encode(pin);
+    if (!kdfDo) return pinBytes;
+    // The KDF-DO's content = its own TLV map.
+    const map = {};
+    {
+      let p = 0;
+      while (p + 2 <= kdfDo.length) {
+        let tag = kdfDo[p++];
+        if ((tag & 0x1f) === 0x1f) tag = (tag << 8) | kdfDo[p++];
+        let len = kdfDo[p++];
+        if (len & 0x80) {
+          const n = len & 0x7f; len = 0;
+          for (let i = 0; i < n; i++) len = (len << 8) | kdfDo[p++];
+        }
+        map[tag] = kdfDo.slice(p, p + len); p += len;
+      }
+    }
+    const alg = map[0x81];
+    if (!alg || alg[0] !== 3) return pinBytes; // the none = the raw
+    const hashAlg = map[0x82] && map[0x82][0] === 0x0a ? "SHA-512" : "SHA-256";
+    const c = map[0x83];
+    if (!c || c.length !== 4) throw new Error("the KDF's iteration count malformed");
+    const iterationCount =
+      ((c[0] << 24) | (c[1] << 16) | (c[2] << 8) | c[3]) >>> 0;
+    const salt = pw === "admin" ? (map[0x86] || map[0x84])
+      : pw === "reset" ? (map[0x85] || map[0x84])
+      : map[0x84];
+    if (!salt || !salt.length) throw new Error("the KDF's salt missing");
+    const data = new Uint8Array(salt.length + pinBytes.length);
+    data.set(salt, 0); data.set(pinBytes, salt.length);
+    const total = Math.max(iterationCount, data.length);
+    const n = Math.floor(total / data.length);
+    const trailing = total % data.length;
+    const all = new Uint8Array(total);
+    for (let i = 0; i < n; i++) all.set(data, i * data.length);
+    if (trailing) all.set(data.slice(0, trailing), n * data.length);
+    const digest = await crypto.subtle.digest(hashAlg, all);
+    return new Uint8Array(digest);
   }
 
   /** The DEC slot's public key (the DO 0x7F49): the TLV parse → the
