@@ -40,8 +40,7 @@ function httpLib() {
 export async function currentPlaintext(fs, card, token, httpUrl, onLog = () => {}, dir = REPO_DIR) {
   const git = gitLib();
   const bytes = await fs.promises.readFile(`${dir}/${VAULT_PATH}`);
-  const result = await decryptWithCard(
-    bytes, card, onLog, "decrypting the local vault (the merge)");
+  const result = await decryptWithCard(bytes, card, onLog);
   return new TextDecoder().decode(result.data);
 }
 
@@ -146,8 +145,7 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
   try {
     const oid = await git.resolveRef({ fs: fsp, dir, ref: "refs/remotes/origin/main" });
     const { blob } = await git.readBlob({ fs: fsp, dir, oid, filepath: VAULT_PATH });
-    const remoteResult = await decryptWithCard(
-      blob, card, onLog, "decrypting the remote vault (the merge)");
+    const remoteResult = await decryptWithCard(blob, card, onLog);
     remotePlain = new TextDecoder().decode(remoteResult.data);
   } catch (e) {
     onLog(`the remote read: ${e.message} — treating the remote as absent`);

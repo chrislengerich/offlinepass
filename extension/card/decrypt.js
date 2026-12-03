@@ -100,7 +100,7 @@ export function parseSessionData(m) {
 }
 
 /** The card-in-the-middle decrypt of a whole vault file. */
-export async function decryptWithCard(msgBytes, card, onLog = () => {}, actionLabel = "decrypting") {
+export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
   const packets = walkPackets(msgBytes);
   const pkesks = packets.filter((pk) => pk.tag === 1);
   if (!pkesks.length) throw new DecryptError("no PKESK in the message");
@@ -173,7 +173,7 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}, actionLa
       // so the touch-wait can happen on the FIRST attempt too.
       let touchTimer = null;
       if (verifiedKnown || a >= 1) {
-        touchTimer = setTimeout(() => touchNotify(true, actionLabel), 300);
+        touchTimer = setTimeout(() => touchNotify(true), 300);
       }
       try {
         const m = await card.psodec(pkesk.mpiField, decKey);
