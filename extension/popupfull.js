@@ -212,11 +212,27 @@ async function openSheet() {
       all.textContent = "All entries:";
       vaultList.append(all);
     }
+    const rowWrap = document.createElement("div");
+    rowWrap.style.cssText = "display:flex;gap:4px;margin-bottom:6px;";
     const row = document.createElement("button");
     row.className = "secondary";
+    row.style.cssText = "flex:1;margin:0;text-align:left;";
     row.textContent = entry.name + (entry.username ? " — " + entry.username : "");
     row.onclick = () => pick(entry);
-    vaultList.append(row);
+    const editBtn = document.createElement("button");
+    editBtn.className = "secondary";
+    editBtn.style.cssText = "width:34px;margin:0;padding:6px 0;";
+    editBtn.title = "Update the password";
+    editBtn.textContent = "✎";
+    editBtn.onclick = () => updatePassword(entry);
+    const delBtn = document.createElement("button");
+    delBtn.className = "secondary";
+    delBtn.style.cssText = "width:34px;margin:0;padding:6px 0;";
+    delBtn.title = "Delete the entry";
+    delBtn.textContent = "🗑";
+    delBtn.onclick = () => deleteEntry(entry);
+    rowWrap.append(row, editBtn, delBtn);
+    vaultList.append(rowWrap);
   }
   if (!pageHost) vaultHead.textContent = "The vault (touch = decrypt) — all entries:";
   else vaultHead.textContent = "The vault for " + pageHost + " (touch = decrypt):";
@@ -456,6 +472,89 @@ async function generateAliasAndSave() {
     aliasUser.value = "";
   } catch (e) {
     log("the alias failed: " + (e && e.message || e));
+  } finally {
+    await releaseConnector();
+  }
+}
+
+
+/** THE UPDATE PASSWORD: the vault decrypt (a push) → the entry's
+ *  password replaced (the modifyTime = now, the LWW) → the
+ *  re-encrypt/commit/push (the PAT = a push) → the re-seal (the
+ *  manifest's stamp updated, no extra touch). */
+async function updatePassword(entry) {
+  const np = window.prompt("The new password for '" + entry.name + "':");
+  if (np == null || !np) return;
+  try {
+    const card = await ensureCard();
+    log("Decrypting the vault (a touch)…");
+    const bytes = await new window.LightningFS("offlinepass-fs")
+      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+    const { decryptWithCard } = await import("./card/decrypt.js");
+    const result = await decryptWithCard(bytes, card, log);
+    const env = JSON.parse(new TextDecoder().decode(result.data));
+    const target = (env.vaults.local.items || []).find((x) =>
+      x.data.metadata.itemUuid === entry.uuid);
+    if (!target) throw new Error("the entry not found in the vault");
+    target.data.content.password = np;
+    target.data.content.modifyTime = Math.floor(Date.now() / 1000);
+    log("Re-encrypting + committing…");
+    const { persistEnvelope, recipientKeys } = await import("./git.js");
+    const fsp = new window.LightningFS("offlinepass-fs");
+    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
+    const pat = store.pat ? await unsealPat(store, card, log) : null;
+    const out = await persistEnvelope({ env, recipients,
+      httpUrl: (await chrome.storage.local.get("url")).url,
+      token: pat || (await chrome.storage.local.get("token")).token, onLog: log });
+    const sealed = await sealStore(env, recipients);
+    Object.assign(sealed, { pat: store.pat });
+    await saveStore(sealed);
+    store = sealed;
+    session = null; // the fresh store = the fresh session (the next open re-derives)
+    log((out.pushed ? "Updated + pushed ✓" : "Updated ✓ (the local commit)") +
+      " — reopen the sheet for the fresh state.");
+  } catch (e) {
+    log("the update failed: " + (e && e.message || e));
+  } finally {
+    await releaseConnector();
+  }
+}
+
+/** THE DELETE ENTRY: the vault decrypt (a push) → the item removed +
+ *  the tombstone recorded (the sync merge's delete semantics) → the
+ *  re-encrypt/commit/push → the re-seal (the manifest's entry dropped). */
+async function deleteEntry(entry) {
+  if (!window.confirm("Delete '" + entry.name + "' permanently?")) return;
+  try {
+    const card = await ensureCard();
+    log("Decrypting the vault (a touch)…");
+    const bytes = await new window.LightningFS("offlinepass-fs")
+      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+    const { decryptWithCard } = await import("./card/decrypt.js");
+    const result = await decryptWithCard(bytes, card, log);
+    const env = JSON.parse(new TextDecoder().decode(result.data));
+    env.vaults.local.items = (env.vaults.local.items || []).filter((x) =>
+      x.data.metadata.itemUuid !== entry.uuid);
+    env.deletedItemUuids = env.deletedItemUuids || [];
+    env.deletedItemUuids.push(entry.uuid);
+    log("Re-encrypting + committing…");
+    const { persistEnvelope, recipientKeys } = await import("./git.js");
+    const fsp = new window.LightningFS("offlinepass-fs");
+    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
+    const pat = store.pat ? await unsealPat(store, card, log) : null;
+    const out = await persistEnvelope({ env, recipients,
+      httpUrl: (await chrome.storage.local.get("url")).url,
+      token: pat || (await chrome.storage.local.get("token")).token, onLog: log });
+    const sealed = await sealStore(env, recipients);
+    Object.assign(sealed, { pat: store.pat });
+    await saveStore(sealed);
+    store = sealed;
+    session = null;
+    log((out.pushed ? "Deleted + pushed ✓" : "Deleted ✓ (the local commit)") +
+      " — reopen the sheet for the fresh state.");
+    await openSheet();
+  } catch (e) {
+    log("the delete failed: " + (e && e.message || e));
   } finally {
     await releaseConnector();
   }
