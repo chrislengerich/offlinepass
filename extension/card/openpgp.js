@@ -101,10 +101,12 @@ export class OpenPgpCard {
   /** The GET DATA: the tag in, the value out. The unauthenticated reads
    *  (the applet version, the fingerprints) need no PIN. The long DOs
    *  (the 7F49 DEC pubkey = 526 bytes for the RSA-4096) exceed the
-   *  short APDU's 256-byte ceiling - the YubiKey answers 0x6B00 instead
-   *  of the spec's 61xx chunking and requires the extended-APDU form
-   *  (the measured) - the ladder: the short form, then the 3-byte Le,
-   *  then the Lc-then-Le variant. */
+   *  short APDU's 256-byte ceiling and the YubiKey's applet rejects the
+   *  mis-sized forms with 0x6B00/0x6700 instead of the spec's 61xx
+   *  chunking (the measured) - the ladder walks the valid encodings:
+   *  the short with Le=0 (the gpg-style), the short bare, the extended
+   *  3-byte Le, the Lc-then-Le variant; the 61xx chunking and the 6Cxx
+   *  re-send are handled inside send(). */
   async getData(tagHi, tagLo, expectedLen = 0) {
     const read = async (apdu) => {
       const resp = await this.send(apdu);
@@ -115,21 +117,25 @@ export class OpenPgpCard {
       }
       return resp;
     };
-    try {
-      return await read(this.apdu(0x00, 0xca, tagHi, tagLo, [], expectedLen));
-    } catch (e) {
-      if (e.sw !== 0x6b00) throw e;
+    const forms = [
+      [0x00, 0xca, tagHi, tagLo, 0x00],
+      [0x00, 0xca, tagHi, tagLo],
+      [0x00, 0xca, tagHi, tagLo, 0x00, 0x00, 0x00],
+      [0x00, 0xca, tagHi, tagLo, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+    ];
+    const retryable = new Set([0x6b00, 0x6700, 0x6a86, 0x6a87]);
+    let lastErr = null;
+    for (const form of forms) {
       try {
-        // The extended case 2: the 3-byte Le (000000 = 65536 = the all).
-        return await read(new Uint8Array(
-          [0x00, 0xca, tagHi, tagLo, 0x00, 0x00, 0x00]));
-      } catch (e2) {
-        if (e2.sw !== 0x6b00) throw e2;
-        // The Lc-then-Le variant some applets expect.
-        return await read(new Uint8Array(
-          [0x00, 0xca, tagHi, tagLo, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]));
+        return await read(new Uint8Array(form));
+      } catch (e) {
+        lastErr = e;
+        if (!retryable.has(e.sw)) throw e;
       }
     }
+    throw new Error(
+      `the GET DATA tag 0x${tagHi.toString(16)}${tagLo.toString(16).padStart(2, "0")}` +
+      ` rejected by every encoding — the last: ${lastErr && lastErr.message}`);
   }
 
   async version() {
