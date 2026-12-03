@@ -99,15 +99,37 @@ export class OpenPgpCard {
   }
 
   /** The GET DATA: the tag in, the value out. The unauthenticated reads
-   *  (the applet version, the fingerprints) need no PIN. */
+   *  (the applet version, the fingerprints) need no PIN. The long DOs
+   *  (the 7F49 DEC pubkey = 526 bytes for the RSA-4096) exceed the
+   *  short APDU's 256-byte ceiling - the YubiKey answers 0x6B00 instead
+   *  of the spec's 61xx chunking and requires the extended-APDU form
+   *  (the measured) - the ladder: the short form, then the 3-byte Le,
+   *  then the Lc-then-Le variant. */
   async getData(tagHi, tagLo, expectedLen = 0) {
-    const resp = await this.send(this.apdu(0x00, 0xca, tagHi, tagLo, [], expectedLen));
-    // The DO envelope: the tag + the 2-byte length + the value — strip it.
-    if (resp[0] === tagHi && resp[1] === tagLo) {
-      const len = (resp[2] << 8) | resp[3];
-      return resp.slice(4, 4 + len);
+    const read = async (apdu) => {
+      const resp = await this.send(apdu);
+      // The DO envelope: the tag + the 2-byte length + the value — strip it.
+      if (resp[0] === tagHi && resp[1] === tagLo) {
+        const len = (resp[2] << 8) | resp[3];
+        return resp.slice(4, 4 + len);
+      }
+      return resp;
+    };
+    try {
+      return await read(this.apdu(0x00, 0xca, tagHi, tagLo, [], expectedLen));
+    } catch (e) {
+      if (e.sw !== 0x6b00) throw e;
+      try {
+        // The extended case 2: the 3-byte Le (000000 = 65536 = the all).
+        return await read(new Uint8Array(
+          [0x00, 0xca, tagHi, tagLo, 0x00, 0x00, 0x00]));
+      } catch (e2) {
+        if (e2.sw !== 0x6b00) throw e2;
+        // The Lc-then-Le variant some applets expect.
+        return await read(new Uint8Array(
+          [0x00, 0xca, tagHi, tagLo, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]));
+      }
     }
-    return resp;
   }
 
   async version() {
