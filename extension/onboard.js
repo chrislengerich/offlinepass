@@ -201,13 +201,25 @@ chrome.storage.onChanged.addListener((changes, area) => {
 let card = null;
 let done = false;
 
+// THE LOG BUFFER: the onboard's accumulating display + the capture for
+// the download-button (the APDU diagnostics included, the PIN redacted).
+const logLines = [];
 function log(line, ok = false) {
   // THE ACCUMULATING LOG: the transport's sequence narrates each hop —
   // the overwrite hid the intermediate lines under the final error (the
   // measured no-log-lines report). The console mirror = the capture.
   const text = (msg.textContent ? msg.textContent + "\n" : "") + line;
   msg.textContent = text;
+  logLines.push(new Date().toISOString().slice(11, 23) + " " + line);
   console.log("[onboard]", line);
+}
+function downloadLogs() {
+  const blob = new Blob([logLines.join("\n") + "\n"], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "offlinepass-onboard-log.txt";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 function showStep(n) {
@@ -375,6 +387,11 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
     releaseCard(); // the flow's end: the CCID's back to the container
     e.target.disabled = false;
   }
+});
+
+document.getElementById("lnk_logs").addEventListener("click", (e) => {
+  e.preventDefault();
+  downloadLogs();
 });
 
 document.getElementById("lnk_adv").addEventListener("click", (e) => {

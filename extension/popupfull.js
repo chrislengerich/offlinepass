@@ -34,6 +34,8 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+document.getElementById("btn_logs").addEventListener("click", downloadLogs);
+
 // THE TOUCH INTERSTITIAL: the card's touch policy makes the PSO:DEC
 // blink-and-wait — the overlay tells the user what the LED is asking
 // for. Non-modal: the touch is physical, no click needed.
@@ -155,7 +157,22 @@ let store = null;      // the sealed store (the loaded once per open)
 let session = null;    // the two-push session (the manifest cache)
 let pageHost = null;   // the captured tab's site host
 
-function log(line) { msg.textContent = line; }
+// THE LOG BUFFER: every line (the status, the sync's narration, the
+// APDU diagnostics — the PIN already redacted) rides the array for the
+// download-button's full capture.
+const logLines = [];
+function log(line) {
+  logLines.push(new Date().toISOString().slice(11, 23) + " " + line);
+  msg.textContent = line;
+}
+function downloadLogs() {
+  const blob = new Blob([logLines.join("\n") + "\n"], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "offlinepass-popup-log.txt";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 
 /** The card acquisition (the app.js pattern): the paired device or the
  *  WebUSB request prompt. */
