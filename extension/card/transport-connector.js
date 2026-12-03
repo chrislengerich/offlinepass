@@ -260,7 +260,10 @@ export async function open(log = () => {}) {
         ? API_CLASS.SCARD_PCI_T1 : API_CLASS.SCARD_PCI_T0;
       const result = await api.SCardTransmit(
         cardHandle, sendPci, SELECT_AID.slice().buffer);
-      const bytes = new Uint8Array(unwrap(result, "the probe SELECT")[0]);
+      // The Transmit result spreads (recvPci, responseData) - the data
+      // is the SECOND rest arg (the xfrBlock's destructure, applied).
+      const [, responseData] = unwrap(result, "the probe SELECT");
+      const bytes = new Uint8Array(responseData);
       const sw = bytes.length >= 2
         ? (bytes[bytes.length - 2] << 8) | bytes[bytes.length - 1] : 0;
       if (sw === 0x9000 || (sw >> 8) === 0x61) {
