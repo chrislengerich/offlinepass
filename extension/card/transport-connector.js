@@ -120,18 +120,22 @@ export class ConnectorTransport {
  *  the failure path). */
 export async function connectorAvailable() {
   try {
-    return await Promise.race([
-      new Promise((resolve) => {
-        try {
-          const context = new GoogleSmartCard.PcscLiteClient.Context(
-            CLIENT_TITLE, CONNECTOR_APP_ID);
-          context.addOnInitializedCallback(() => resolve(true));
-          context.addOnDisposeCallback(() => resolve(false));
-          context.initialize();
-        } catch (e) { resolve(false); }
-      }),
-      new Promise((res) => setTimeout(() => res(false), 3000)),
+    const outcome = await Promise.race([
+      // The messaging-level probe: the delivery failure (the receiving
+      // end missing) vs the timeout = the different causes, named.
+      chrome.runtime.sendMessage(CONNECTOR_APP_ID, { type: "ping", data: {} })
+        .then(
+          (r) => ({ kind: "response", r }),
+          (e) => ({ kind: "delivery-error", message: String(e?.message || e) })),
+      new Promise((res) => setTimeout(
+        () => res({ kind: "timeout" }), 3000)),
     ]);
+    if (outcome.kind === "response") {
+      return !!(outcome.r && outcome.r.type === "pong");
+    }
+    log?.("the Connector probe: " + outcome.kind +
+      (outcome.message ? " — " + outcome.message : ""));
+    return false;
   } catch (e) { return false; }
 }
 
