@@ -101,20 +101,43 @@ chrome.runtime.onMessageExternal.addListener((msg, sender) => {
 });
 }
 
+/** The client library's result contract (the unminified api.js source):
+ *  every SCard* call resolves to a ResultOrErrorCode instance - rv at
+ *  [0], the function's own result values as the rest - with
+ *  isSuccessful(), getErrorCode(), and a get(count, onSucceeded) that
+ *  asserts the exact rest-item count and spreads them into the
+ *  callback. NOT an array - the destructuring use crashed with
+ *  "(intermediate value) is not iterable" (the measured). */
+function unwrap(result, count, name) {
+  if (!result.isSuccessful()) {
+    throw new Error(name + " failed: " + pcscError(result.getErrorCode()));
+  }
+  return result.get(count, (...args) => args);
+}
+
 export class ConnectorTransport {
-  constructor(api, cardHandle, protocol) {
+  constructor(api, cardHandle, protocol, contextHandle) {
     this.api = api;
     this.cardHandle = cardHandle;
     this.protocol = protocol;
+    this.contextHandle = contextHandle;
   }
 
+  /** The card-layer interface: the APDU in, the response bytes out (the
+   *  trailing SW included - the OpenPgpCard's send() parses the SW
+   *  itself, the same contract the WebUSB Ccid's xfrBlock keeps). The
+   *  sendPci = the API's SCARD_IO_REQUEST objects (the raw arrays the
+   *  server can't deserialize), the APDU = an exact ArrayBuffer, the
+   *  response = the rest pair (recvPci, responseData) with the data as
+   *  an ArrayBuffer - re-wrapped as Uint8Array for the card layer. */
   async xfrBlock(apdu) {
-    const recvBufferMax = 65536;
-    const sendPci = this.protocol === SCARD_PROTOCOL_T1 ? SCARD_PCI_T1 : SCARD_PCI_T0;
-    const [rv, recvBuffer] = await this.api.SCardTransmit(
-      this.cardHandle, sendPci, Array.from(apdu), recvBufferMax);
-    if (rv !== 0) throw new Error("SCardTransmit failed: " + pcscError(rv));
-    return recvBuffer;
+    const sendPci = this.protocol === SCARD_PROTOCOL_T1
+      ? this.api.SCARD_PCI_T1 : this.api.SCARD_PCI_T0;
+    const dataToSend = new Uint8Array(apdu).slice().buffer;
+    const result = await this.api.SCardTransmit(
+      this.cardHandle, sendPci, dataToSend);
+    const [, responseData] = unwrap(result, 2, "SCardTransmit");
+    return new Uint8Array(responseData);
   }
 
   async disconnect() {
@@ -186,19 +209,20 @@ export async function open(log = () => {}) {
     context.initialize();
   });
   log("the Connector connected - establishing the PC/SC context...");
-  const [ctxRv, contextHandle] = await api.SCardEstablishContext(0);
-  if (ctxRv !== 0) throw new Error("SCardEstablishContext failed: " + pcscError(ctxRv));
+  const contextHandle = unwrap(
+    await api.SCardEstablishContext(0), 1, "SCardEstablishContext")[0];
   log("listing the readers...");
-  const [listRv, readersRaw] = await api.SCardListReaders(contextHandle, null);
-  if (listRv !== 0) throw new Error("no readers: " + pcscError(listRv));
+  const readersRaw = unwrap(
+    await api.SCardListReaders(contextHandle, null), 1, "SCardListReaders")[0];
   const readers = parseReaders(readersRaw);
   if (!readers.length) throw new Error("no readers configured in the Connector");
   log("the readers: " + readers.join(", "));
   const reader = readers[0];
-  const [connRv, cardHandle, activeProtocol] = await api.SCardConnect(
-    contextHandle, reader, SCARD_SHARE_SHARED, SCARD_PROTOCOL_ANY);
-  if (connRv !== 0) throw new Error("SCardConnect(" + reader + ") failed: " + pcscError(connRv));
+  const [cardHandle, activeProtocol] = unwrap(
+    await api.SCardConnect(
+      contextHandle, reader, SCARD_SHARE_SHARED, SCARD_PROTOCOL_ANY),
+    2, "SCardConnect(" + reader + ")");
   log("connected: " + reader + " (the protocol " +
     (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
-  return new ConnectorTransport(api, cardHandle, activeProtocol);
+  return new ConnectorTransport(api, cardHandle, activeProtocol, contextHandle);
 }
