@@ -21,7 +21,7 @@ import { setPinPrompt, setCardDebug, setTouchPrompt } from "./card/openpgp.js";
 // THE TOUCH INTERSTITIAL: the same overlay as the popup's — the card's
 // touch policy makes the PSO:DEC blink-and-wait during the sync's
 // decrypts, and the user should know what the LED is asking for.
-setTouchPrompt((on, label) => {
+setTouchPrompt((on) => {
   let el = document.getElementById("touchOverlay");
   if (on && !el) {
     el = document.createElement("div");
@@ -32,8 +32,7 @@ setTouchPrompt((on, label) => {
       "justify-content:center;text-align:center;";
     el.innerHTML =
       '<div style="font-size:1.6rem;font-weight:700;color:#fff;">TOUCH THE KEY</div>' +
-      '<div style="margin-top:10px;color:#cdd6f4;">' + (label || "") + '</div>' +
-      '<div style="margin-top:6px;color:#9fe29f;">the LED is blinking — the card awaits your touch</div>';
+      '<div style="margin-top:10px;color:#bbb;">the LED is blinking — the card awaits your touch</div>';
     document.body.append(el);
   } else if (!on && el) el.remove();
 });
@@ -356,8 +355,7 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
       .promises.readFile("/offlinepass/state/10.gpg");
     log("Decrypting for the re-seal (a touch)…");
     const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(
-      bytes, card, log, "decrypting the merged vault (the re-seal)");
+    const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
     log("Re-sealing per item…");
     const fsp = new window.LightningFS("offlinepass-fs");

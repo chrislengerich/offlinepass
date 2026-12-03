@@ -39,7 +39,7 @@ document.getElementById("btn_logs").addEventListener("click", downloadLogs);
 // THE TOUCH INTERSTITIAL: the card's touch policy makes the PSO:DEC
 // blink-and-wait — the overlay tells the user what the LED is asking
 // for. Non-modal: the touch is physical, no click needed.
-setTouchPrompt((on, label) => {
+setTouchPrompt((on) => {
   let el = document.getElementById("touchOverlay");
   if (on && !el) {
     el = document.createElement("div");
@@ -50,8 +50,7 @@ setTouchPrompt((on, label) => {
       "justify-content:center;text-align:center;";
     el.innerHTML =
       '<div style="font-size:1.6rem;font-weight:700;color:#fff;">TOUCH THE KEY</div>' +
-      '<div style="margin-top:10px;color:#cdd6f4;">' + (label || "") + '</div>' +
-      '<div style="margin-top:6px;color:#9fe29f;">the LED is blinking — the card awaits your touch</div>';
+      '<div style="margin-top:10px;color:#bbb;">the LED is blinking — the card awaits your touch</div>';
     document.body.append(el);
   } else if (!on && el) el.remove();
 });
@@ -248,8 +247,7 @@ async function gateOrRun() {
             .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
           log("Decrypting for the re-seal (a touch)…");
           const { decryptWithCard } = await import("./card/decrypt.js");
-          const result = await decryptWithCard(
-            bytes, card, log, "decrypting the merged vault (the re-seal)");
+          const result = await decryptWithCard(bytes, card, log);
           const env = JSON.parse(new TextDecoder().decode(result.data));
           log("Re-sealing per item…");
           const { recipientKeys } = await import("./git.js");
@@ -448,8 +446,7 @@ async function syncNow() {
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
     log("sealing the store…");
-    const result = await (await import("./card/decrypt.js")).decryptWithCard(
-      bytes, card, log, "decrypting the merged vault (the re-seal)");
+    const result = await (await import("./card/decrypt.js")).decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
     const recipients = await (await import("./git.js")).recipientKeys(
       new window.LightningFS("offlinepass-fs"), REPO_DIR);
@@ -513,8 +510,7 @@ async function generateAndSave() {
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
     const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(
-      bytes, card, log, "decrypting the entry's secret");
+    const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
     const newItem = {
       data: {
@@ -598,8 +594,7 @@ async function generateAliasAndSave() {
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
     const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(
-      bytes, card, log, "decrypting the entry's secret");
+    const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
     const newItem = {
       data: {
@@ -665,8 +660,7 @@ async function updatePassword(entry) {
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
     const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(
-      bytes, card, log, "decrypting the entry's secret");
+    const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
     const target = (env.vaults.local.items || []).find((x) =>
       x.data.metadata.itemUuid === entry.uuid);
@@ -706,8 +700,7 @@ async function deleteEntry(entry) {
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
     const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(
-      bytes, card, log, "decrypting the entry's secret");
+    const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
     env.vaults.local.items = (env.vaults.local.items || []).filter((x) =>
       x.data.metadata.itemUuid !== entry.uuid);

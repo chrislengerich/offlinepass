@@ -41,14 +41,13 @@ function hex(buf, max = 24) {
 }
 
 // THE TOUCH-PROMPT HOOK: the UI surfaces set it; the decrypt path fires
-// it with (true, label) when the card is about to be handed the PSO:DEC
-// whose touch policy may make it blink-and-wait — the label names the
-// transaction — and with (false) when the exchange finished.
-// Fire-and-forget — the overlay's lifetime only.
+// it with true when the card is about to be handed the PSO:DEC whose
+// touch policy may make it blink-and-wait, and with false when the
+// exchange finished. Fire-and-forget — the overlay's lifetime only.
 let touchPromptHook = null;
 export function setTouchPrompt(fn) { touchPromptHook = fn; }
-export function touchNotify(on, label) {
-  try { if (touchPromptHook) touchPromptHook(on, label); } catch (e) { /* the UI's */ }
+export function touchNotify(on) {
+  try { if (touchPromptHook) touchPromptHook(on); } catch (e) { /* the UI's */ }
 }
 
 export class OpenPgpCard {
