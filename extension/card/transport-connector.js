@@ -228,13 +228,6 @@ export async function open(log = () => {}) {
   const readers = parseReaders(readersRaw);
   if (!readers.length) throw new Error("no readers configured in the Connector");
   log("the readers: " + readers.join(", "));
-  const reader = readers[0];
-  const [cardHandle, activeProtocol] = unwrap(
-    await api.SCardConnect(
-      contextHandle, reader, SCARD_SHARE_SHARED, SCARD_PROTOCOL_ANY),
-    "SCardConnect(" + reader + ")");
-  log("connected: " + reader + " (the protocol " +
-    (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
   // The PCI constants = the API CLASS's exports (the instance lookup is
   // undefined - the constructor-level properties, not the prototype's).
   const API_CLASS = GSC.PcscLiteClient.API;
@@ -242,6 +235,49 @@ export async function open(log = () => {}) {
     throw new Error("the client library's SCARD_PCI constants are missing - " +
       "the export path GoogleSmartCard.PcscLiteClient.API is incomplete");
   }
-  return new ConnectorTransport(api, cardHandle, activeProtocol, contextHandle,
-    API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
+
+  // THE READER WALK: the YubiKey's CCID exposes multiple slots (and the
+  // user's bus may carry more than one key) - only one carries the
+  // OpenPGP applet; the rest answer the SELECT with 0x6A82 file-not-
+  // found (the measured). Probe each reader with the AID SELECT and
+  // keep the one that answers present.
+  const SELECT_AID = new Uint8Array([
+    0x00, 0xA4, 0x04, 0x00, 0x06, 0xD2, 0x76, 0x00, 0x01, 0x24, 0x01, 0x00]);
+  const attempts = [];
+  for (const reader of readers) {
+    let cardHandle, activeProtocol;
+    try {
+      [cardHandle, activeProtocol] = unwrap(
+        await api.SCardConnect(
+          contextHandle, reader, SCARD_SHARE_SHARED, SCARD_PROTOCOL_ANY),
+        "SCardConnect(" + reader + ")");
+    } catch (e) {
+      attempts.push(reader + ": " + e.message);
+      continue;
+    }
+    try {
+      const sendPci = activeProtocol === SCARD_PROTOCOL_T1
+        ? API_CLASS.SCARD_PCI_T1 : API_CLASS.SCARD_PCI_T0;
+      const result = await api.SCardTransmit(
+        cardHandle, sendPci, SELECT_AID.slice().buffer);
+      const bytes = new Uint8Array(unwrap(result, "the probe SELECT")[0]);
+      const sw = bytes.length >= 2
+        ? (bytes[bytes.length - 2] << 8) | bytes[bytes.length - 1] : 0;
+      if (sw === 0x9000 || (sw >> 8) === 0x61) {
+        log("the OpenPGP applet on: " + reader + " (the protocol " +
+          (activeProtocol === SCARD_PROTOCOL_T1 ? "T=1" : "T=0") + ")");
+        return new ConnectorTransport(
+          api, cardHandle, activeProtocol, contextHandle,
+          API_CLASS.SCARD_PCI_T0, API_CLASS.SCARD_PCI_T1);
+      }
+      attempts.push(reader + ": the OpenPGP SELECT returned 0x" +
+        sw.toString(16).padStart(4, "0"));
+    } catch (e) {
+      attempts.push(reader + ": " + e.message);
+    }
+    try {
+      await api.SCardDisconnect(cardHandle, SCARD_LEAVE_CARD);
+    } catch (e) { /* the probe handle's cleanup is best-effort */ }
+  }
+  throw new Error("no reader carries the OpenPGP applet — " + attempts.join("; "));
 }
