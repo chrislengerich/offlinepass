@@ -30,8 +30,13 @@ const tabId = urlTab != null ? parseInt(urlTab, 10) : null;
 // THE REPO DEFAULT (the convenience): the stored url wins (the
 // re-setup), otherwise the test repo — the user's single vault home.
 const REPO_DEFAULT = "https://github.com/planetaltitude/offlinepass-test0";
-chrome.storage.local.get("url", (v) => {
+chrome.storage.local.get(["url", "token"], (v) => {
   document.getElementById("url").value = v.url || REPO_DEFAULT;
+  // THE PAT'S PREFILL: the stored token (the app page's earlier
+  // settings) fills the masked field — the empty field was sending the
+  // tokenless fetch into the browser's Basic-auth dialog (the measured
+  // "the github login for username/password").
+  if (v.token) document.getElementById("pat").value = v.token;
 });
 
 // THE SCAN OPTION: the phone exports the bootstrap item's QR (the
@@ -105,12 +110,21 @@ async function rmrf(fsp, path) {
   }
 }
 
+/** The PAT's resolution: the field first, the stored token as the
+ *  fallback (the field's prefill covers the common case; the fallback
+ *  catches a cleared field). */
+async function patValue() {
+  const typed = document.getElementById("pat").value.trim();
+  if (typed) return typed;
+  return new Promise((r) => chrome.storage.local.get("token", (v) => r(v.token || "")));
+}
+
 document.getElementById("btn_clone").addEventListener("click", async (e) => {
   const btn = e.target;
   btn.disabled = true;
   try {
     const url = document.getElementById("url").value.trim();
-    const pat = document.getElementById("pat").value.trim();
+    const pat = await patValue();
     if (!url || !pat) throw new Error("the remote and the PAT both needed");
     if (!overwriteArmed && (await repoExists())) {
       overwriteArmed = true;
@@ -179,7 +193,8 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
   e.target.disabled = true;
   try {
     const url = document.getElementById("url").value.trim();
-    const pat = document.getElementById("pat").value.trim();
+    const pat = await patValue();
+    if (!pat) throw new Error("the PAT needed — paste it (or set it in the app's settings)");
     log("Syncing the vault (the merge touches the key)…");
     const remote = normalizeRemote(url);
     const out = await syncVault({ httpUrl: remote, token: pat, card, onLog: log });
