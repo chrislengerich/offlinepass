@@ -33,9 +33,7 @@ export async function openTransport(log = () => {}) {
   const toggled = await setConnectorEnabled(true);
   log("the Connector toggle: " + (toggled ? "enabled" : "the toggle FAILED " +
     "(is the Connector installed? the id: " + CONNECTOR_APP_ID.slice(0, 8) + "…)"));
-  // THE WEBUSB FIRST: the granted device (no chooser), then the
-  // chooser (the desktop route — and the ChromeOS's type:popup windows
-  // can fail to display it, hence the Connector fallback).
+  // 1. THE GRANTED WEBUSB (no chooser — the desktop's re-use).
   try {
     const granted = (await navigator.usb.getDevices())
       .filter((d) => d.vendorId === Ccid.YUBICO_VID);
@@ -43,22 +41,33 @@ export async function openTransport(log = () => {}) {
       log("the card: the granted WebUSB device");
       return await Ccid.open(async () => granted[0]);
     }
-    return await Ccid.open();
   } catch (e) {
     log(`the WebUSB route: ${e.message}`);
   }
-  // THE CONNECTOR (the ChromeOS route): the ping probe + the PC/SC open.
+  // 2. THE CONNECTOR PROBE BEFORE THE CHOOSER: on ChromeOS the chooser
+  //    can never list the key (the Connector holds the CCID interface —
+  //    the measured 2nd-picker confusion), so an alive ping skips it
+  //    entirely. The desktop without the Connector pays one cheap ping.
+  let available = false;
   try {
-    const available = await connectorAvailable();
+    available = await connectorAvailable();
     log("the Connector ping: " + (available ? "alive" : "NO RESPONSE — the app's " +
       "service isn't running, or the installed app's id differs from " +
       CONNECTOR_APP_ID.slice(0, 8) + "…"));
-    if (available) {
+  } catch (e) { /* the probe's failure = not available */ }
+  if (available) {
+    try {
       log("the card: the Smart Card Connector transport");
       return await openConnector(log);
+    } catch (e) {
+      log(`the Connector route: ${e.message}`);
     }
+  }
+  // 3. THE CHOOSER (the desktop route — the Connector's dead there).
+  try {
+    return await Ccid.open();
   } catch (e) {
-    log(`the Connector route: ${e.message}`);
+    log(`the WebUSB route: ${e.message}`);
   }
   throw new Error(
     "no card transport available — either grant the USB device (the " +
