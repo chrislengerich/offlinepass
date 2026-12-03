@@ -207,12 +207,10 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
   // THE PULL-FIRST: the remote may have advanced since the local repo
   // was initialized. A fast-forward lands the remote's head in the
   // local branch; a DIVERGED local branch (local commits ahead — the
-  // failed pushes of earlier syncs) fails the FF, and the local branch
-  // is then reset to the remote's head: the local vault's plaintext is
-  // already decrypted above (the merge's input), the union-merge below
-  // rebuilds the full vault from both sides, and the new commit
-  // descends from the remote — so the push is a fast-forward. No force,
-  // no content loss.
+  // failed pushes of earlier syncs) fails the FF and sets [diverged]:
+  // the vault reconciliation happens via the union-merge below and the
+  // git-level history is preserved by a two-parent merge commit.
+  let diverged = false;
   try {
     onLog("pulling the remote's head (fast-forward)…");
     await git.pull({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir,
@@ -220,13 +218,14 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
       onAuth: () => ({ username: "x", password: token }) });
     onLog("the local branch is at the remote's head");
   } catch (e) {
-    onLog("the pull: " + (e && e.message || e) + " — resetting the local " +
-      "branch to the remote's head (the local vault is decrypted and " +
-      "rejoins via the merge)");
-    const remoteOid = await git.resolveRef({ fs: fsp, dir,
-      ref: "refs/remotes/origin/main" });
-    await git.writeRef({ fs: fsp, dir, ref: "refs/heads/main",
-      value: remoteOid, force: true });
+    // THE DIVERGED CASE: the local branch has commits the remote does
+    // not (the earlier failed pushes) — the real merge happens below:
+    // the union-merge resolves the items, and git.merge makes the
+    // two-parent merge commit so the local commit hashes survive.
+    diverged = true;
+    onLog("the pull: " + (e && e.message || e) + " — diverged; the " +
+      "union-merge resolves the items and the merge commit keeps both " +
+      "histories");
   }
   await scrubConfigAuth(fsp, dir);
 
@@ -281,7 +280,29 @@ export async function syncVault({ httpUrl, token, card, fs: fsOverride = null, r
   }
   await fsPromises.writeFile(`${dir}/${VAULT_PATH}`, sealed);
   await git.add({ fs: fsp, dir, filepath: VAULT_PATH });
-  await git.commit({ fs: fsp, dir, message: `Update 10.gpg (rev ${merged.rev})`, author });
+  if (diverged) {
+    // THE MERGE COMMIT (the two-parent — the local commit hashes
+    // survive, same as the Android's git flow): "ours" already holds
+    // the union-merged vault (written and staged above); the
+    // mergeDriver resolves the one inevitable conflict — both sides
+    // changed the encrypted blob — by taking ours (the union-decided
+    // vault). The remote's non-conflicting additions (keys/encrypt/*
+    // .pub.asc) merge in normally.
+    const mergedRes = await git.merge({
+      fs: fsp, dir, ours: "main", theirs: "refs/remotes/origin/main",
+      abortOnConflict: false, author,
+      message: `Merge with remote (rev ${merged.rev})`,
+      mergeDriver: async (args) => {
+        const oursIdx = args.branches?.indexOf?.("ours") ?? 1;
+        const oursText = String(args.contents[oursIdx >= 0 ? oursIdx : 1]);
+        return { cleanMerge: true, mergedText: oursText };
+      },
+    });
+    onLog("the merge commit: " +
+      (mergedRes && mergedRes.oid ? mergedRes.oid.slice(0, 8) : "?"));
+  } else {
+    await git.commit({ fs: fsp, dir, message: `Update 10.gpg (rev ${merged.rev})`, author });
+  }
   try {
     await git.push({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token), dir, force: false,
     onAuth: () => ({ username: "x", password: token }) });
