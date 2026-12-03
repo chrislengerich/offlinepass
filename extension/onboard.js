@@ -18,6 +18,14 @@ import { sealStore, sealPat, saveStore } from "./lib/sealstore.js";
 // the MVP dialog; the nicer inline input = a later polish.
 import { setPinPrompt, setCardDebug } from "./card/openpgp.js";
 import { setReaderPickHook } from "./card/transport-connector.js";
+
+// THE FLOWS' RELEASE: unlike the popup (the visibility's = its exit),
+// the onboard's tab-switch is not an exit — the card releases on the
+// flow completions instead (the key step's, the sync's — success or
+// fail), via the service worker.
+function releaseCard() {
+  chrome.runtime.sendMessage({ type: "release-card" }).catch(() => {});
+}
 setPinPrompt(async (attempt) => {
   // THE MASKED MODAL: the window.prompt shows the typed text in the
   // clear — the overlay with the type=password input keeps the PIN off

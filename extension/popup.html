@@ -27,6 +27,11 @@
     .modebtn.on { background: #2c62d1; color: #fff; }
     .sechead { font-size: 0.8rem; color: #9fc2ff; margin-bottom: 6px; }
     .hidden { display: none; }
+    /* THE RELEASE TOGGLE: the card's CCID interface's arbitration with
+       the Linux container's pcscd — the default = on. */
+    #releaserow { display: flex; align-items: center; gap: 6px;
+                  font-size: 0.72rem; color: #bbb; margin-bottom: 10px; }
+    #chk_release { margin: 0; width: auto; }
   </style>
 </head>
 <body>
@@ -47,6 +52,10 @@
     <button id="btn_pair" class="secondary">Pair a new key (the phone scans this)</button>
   </div>
   <button id="btn_test" class="secondary">Run self-test</button>
+  <div id="releaserow">
+    <input type="checkbox" id="chk_release" />
+    <label for="chk_release" title="Disables the Smart Card Connector when the popup exits, freeing the card for the Linux container's gpg/pcscd.">Release card on exit</label>
+  </div>
   <div id="msg"></div>
   <a href="#" id="lnk_docs">docs/extension-protocol.md in the repo</a>
   <script src="lib/store.js"></script>
