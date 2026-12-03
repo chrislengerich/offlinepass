@@ -125,10 +125,16 @@ export class OpenPgpCard {
   async getData(tagHi, tagLo, expectedLen = 0) {
     const read = async (apdu) => {
       const resp = await this.send(apdu);
-      // The DO envelope: the tag + the 2-byte length + the value — strip it.
-      if (resp[0] === tagHi && resp[1] === tagLo) {
+      // The DO envelope, the two shapes: the two-byte tags (7F49) carry
+      // the 2-byte length; the single-byte tags (4F, C5) carry the
+      // 1-byte short-form length. Strip whichever fits, else the raw.
+      if (tagHi && resp[0] === tagHi && resp[1] === tagLo) {
         const len = (resp[2] << 8) | resp[3];
         return resp.slice(4, 4 + len);
+      }
+      if (!tagHi && resp[0] === tagLo) {
+        const len = resp[1];
+        return resp.slice(2, 2 + len);
       }
       return resp;
     };
@@ -154,7 +160,10 @@ export class OpenPgpCard {
   }
 
   async version() {
-    const aid = await this.getData(0x4f, 0x00);
+    // The DO 4F = the SINGLE-byte tag - the GET DATA carries it as
+    // P1=00 P2=4F (the P1P2 = the tag; the reversed pair names the
+    // nonexistent DO 4F00 and the applet answers 6B00 - the measured).
+    const aid = await this.getData(0x00, 0x4f);
     return `${aid[6]}.${aid[7]}.${aid[8]}`;
   }
 
