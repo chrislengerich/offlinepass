@@ -49,15 +49,31 @@ export async function currentPlaintext(fs, card, token, httpUrl, onLog = () => {
  *  SAME contract app.js's persist() uses for its saves. [fsP] = the
  *  normalized promises API (the caller's `fsp.promises ?? fsp`). */
 export async function recipientKeys(fsP, dir) {
-  let names;
-  try { names = await fsP.readdir(`${dir}/keys/encrypt`); }
-  catch (e) {
-    throw new Error("no recipient keys in the synced repo (keys/encrypt/) — " +
-      "sync once with the phone first");
+  // THE GIT-TREE READ: the keys come from the HEAD tree, not the
+  // workdir — isogit's pull/FF moves the branch ref without writing
+  // new files into the working copy (the measured: the workdir stayed
+  // pre-keys/encrypt after a successful FF pull), so a workdir readdir
+  // sees nothing forever. The HEAD tree is what the repo IS.
+  const git = gitLib();
+  const names = [];
+  try {
+    const headOid = await git.resolveRef({ fs: fsP, dir, ref: "HEAD" });
+    const { tree } = await git.readTree({ fs: fsP, dir, oid: headOid,
+      filepath: "keys/encrypt" });
+    // The isogit's readTree returns the entries as a plain array (the
+    // measured) — tolerate both shapes.
+    const entries = Array.isArray(tree) ? tree : tree.entries();
+    for (const entry of entries) {
+      if (entry.path.endsWith(".pub.asc")) names.push(entry);
+    }
+  } catch (e) {
+    throw new Error("no recipient keys in the synced repo (keys/encrypt/ " +
+      "in the repo's head) — sync once with the phone first");
   }
   const out = [];
-  for (const name of names.filter((n) => n.endsWith(".pub.asc"))) {
-    const armor = await fsP.readFile(`${dir}/keys/encrypt/${name}`, "utf8");
+  for (const entry of names) {
+    const { blob } = await git.readBlob({ fs: fsP, dir, oid: entry.oid });
+    const armor = new TextDecoder().decode(blob);
     const key = await openpgp.readKey({ armoredKey: armor });
     // THE USERLESS-PATCH: the phone's BC-exported .pub.asc's carry no
     // user IDs (the measured) — openpgp.js's getEncryptionKey runs
@@ -83,8 +99,8 @@ export async function recipientKeys(fsP, dir) {
     });
   }
   if (!out.length) {
-    throw new Error("no recipient keys in the synced repo (keys/encrypt/) — " +
-      "sync once with the phone first");
+    throw new Error("no recipient keys in the synced repo (keys/encrypt/ " +
+      "in the repo's head) — sync once with the phone first");
   }
   return out;
 }
