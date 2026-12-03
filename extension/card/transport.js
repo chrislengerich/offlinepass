@@ -14,9 +14,14 @@
  * (the measured no-compatible-devices wall on ChromeOS).
  */
 import { Ccid } from "./ccid.js";
-import { connectorAvailable, open as openConnector } from "./transport-connector.js";
+import { connectorAvailable, open as openConnector,
+  setConnectorEnabled } from "./transport-connector.js";
 
 export async function openTransport(log = () => {}) {
+  // THE LIFECYCLE TOGGLE FIRST: the Connector enabled before the
+  // selection's attempts — the ping and the open test a RUNNING app,
+  // not a disabled one (the measured silent-availability failure).
+  await setConnectorEnabled(true);
   // THE WEBUSB FIRST: the granted device (no chooser), then the
   // chooser (the desktop route — and the ChromeOS's type:popup windows
   // can fail to display it, hence the Connector fallback).
