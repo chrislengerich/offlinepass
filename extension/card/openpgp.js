@@ -45,6 +45,18 @@ export class OpenPgpCard {
 
   constructor(ccid) { this.ccid = ccid; }
 
+  /** The session's end: the transport's disconnect (the PC/SC cleanup +
+   *  the client-library Context's dispose — the port's closed so the
+   *  library's log channel stops posting after the Connector's
+   *  release). The card's PIN-verified state lives on the hardware. */
+  async close() {
+    try {
+      if (this.ccid && typeof this.ccid.disconnect === "function") {
+        await this.ccid.disconnect();
+      }
+    } catch (e) { /* the cleanup is best-effort */ }
+  }
+
   apdu(cla, ins, p1, p2, data = [], le = 0) {
     const cmd = [cla, ins, p1, p2, data.length, ...data];
     if (le) cmd.push(le & 0xff);

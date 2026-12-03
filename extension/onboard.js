@@ -302,6 +302,7 @@ document.getElementById("btn_key").addEventListener("click", async (e) => {
   } catch (err) {
     log("The key step failed: " + (err && err.message || err.name || err));
   } finally {
+    try { if (card) await card.close(); } catch (e) { /* the cleanup */ }
     releaseCard(); // the flow's end: the CCID's back to the container
     e.target.disabled = false;
   }
@@ -351,6 +352,7 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
         "and the Contents permission are the usual cause."
       : "The sync failed: " + m);
   } finally {
+    try { if (card) await card.close(); } catch (e) { /* the cleanup */ }
     releaseCard(); // the flow's end: the CCID's back to the container
     e.target.disabled = false;
   }
