@@ -308,19 +308,35 @@ async function openSheet() {
   session = createSession(store, card, log);
   const manifest = await session.ensureManifest();
   pageHost = await pageHostOf();
+  renderList();
+  // THE SEARCH: the stub-content filter (the name/username/urls — the
+  // Android's rule; the full content = the per-item unlock). The
+  // re-render runs off the session-cached manifest — zero card ops.
+  const search = document.getElementById("vaultsearch");
+  search.addEventListener("input", () => renderList(search.value));
+}
 
+/** THE LIST'S RENDER: the site-ranked, filtered, count-headed — the
+ *  extracted from openSheet so the search re-renders without the card.
+ *  [query] = the case-insensitive substring over name/username/urls. */
+function renderList(query = "") {
+  const q = (query || "").trim().toLowerCase();
+  const manifest = session ? session.manifest : [];
   const ranked = manifest
-    .map((entry) => ({ entry, hit: pageHost ? window.LpMatch.rank(entry, pageHost) : 0 }))
+    .filter((entry) => !q ||
+      [entry.name, entry.username, ...(entry.urls || [])]
+        .some((s) => String(s || "").toLowerCase().includes(q)))
+    .map((entry) => ({ entry, hit: pageHost && !q
+      ? window.LpMatch.rank(entry, pageHost) : 0 }))
     .sort((a, b) => (b.hit - a.hit) ||
       (b.entry.modifyTime - a.entry.modifyTime) ||
       a.entry.name.localeCompare(b.entry.name));
 
   vaultList.textContent = "";
-  let section = null;
   let inMatched = false;
   for (const { entry, hit } of ranked) {
     if (hit && !inMatched) {
-      section = document.createElement("div");
+      const section = document.createElement("div");
       section.className = "sechead";
       section.textContent = "On " + pageHost + ":";
       vaultList.append(section);
@@ -355,8 +371,16 @@ async function openSheet() {
     rowWrap.append(row, editBtn, delBtn);
     vaultList.append(rowWrap);
   }
-  if (!pageHost) vaultHead.textContent = "The vault (touch = decrypt) — all entries:";
-  else vaultHead.textContent = "The vault for " + pageHost + " (touch = decrypt):";
+  if (!ranked.length) {
+    const none = document.createElement("div");
+    none.className = "sechead";
+    none.textContent = q ? `No entries match "${query.trim()}".` : "The vault is empty.";
+    vaultList.append(none);
+  }
+  const n = session ? session.manifest.length : 0;
+  vaultHead.textContent = (q ? `Matches (${ranked.length})` :
+    (pageHost ? `The vault for ${pageHost}` : "The vault")) +
+    ` — ${n} entries:`;
 }
 
 /** PUSH 2: the picked entry's secret decrypt → the fill → the wipe. */
