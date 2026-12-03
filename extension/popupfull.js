@@ -317,6 +317,7 @@ async function openSheet() {
   session = createSession(store, card, log);
   const manifest = await session.ensureManifest();
   pageHost = await pageHostOf();
+  log(`the manifest: ${manifest.length} entries`);
   renderList();
   // THE SEARCH: the stub-content filter (the name/username/urls — the
   // Android's rule; the full content = the per-item unlock). The
