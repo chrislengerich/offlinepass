@@ -153,9 +153,26 @@ export class OpenPgpCard {
         if (!retryable.has(e.sw)) throw e;
       }
     }
+    // THE DIAGNOSTIC PASS: the tag's rejected everywhere — ask the
+    // neighbors. The C0 (the extended capabilities — its bytes tell
+    // whether the extended APDUs are even claimed), the C5 (the
+    // fingerprints — the DEC key's presence without the 7F49), the 6E
+    // (the app data). Their SWs/hex ride the error into the log.
+    const probe = async (tagHi2, tagLo2) => {
+      try {
+        const resp = await this.send(new Uint8Array(
+          [0x00, 0xca, tagHi2, tagLo2, 0x00]));
+        return "0x" + hex(resp, 14).replaceAll(" ", "");
+      } catch (e) {
+        return "the SW 0x" + (e.sw ? e.sw.toString(16).padStart(4, "0") : "????");
+      }
+    };
     throw new Error(
       `the GET DATA tag 0x${tagHi.toString(16)}${tagLo.toString(16).padStart(2, "0")}` +
-      ` rejected by every encoding — the last: ${lastErr && lastErr.message}`);
+      ` rejected by every encoding — the last: ${lastErr && lastErr.message}` +
+      ` [the diagnostics: C0=${await probe(0x00, 0xc0)}` +
+      `, C5=${await probe(0x00, 0xc5)}` +
+      `, 6E=${await probe(0x00, 0x6e)}]`);
   }
 
   async version() {
