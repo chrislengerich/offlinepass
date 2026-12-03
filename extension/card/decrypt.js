@@ -183,7 +183,8 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
             continue; // the retry the SAME recipient
           }
           lastError.push(`${pkesk.keyId.slice(-8)}: the PIN's verify failed ` +
-            "(the counter decremented — the error's text names the state)");
+            "this plug-session (the counter's safety: one try per plug — " +
+            "re-plug the key to retry, after the pin's set via the admin's path)");
           break;
         }
         lastError.push(`${pkesk.keyId.slice(-8)}: ${e.message}`);
