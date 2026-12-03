@@ -201,10 +201,38 @@ export class OpenPgpCard {
 
   /** The PW1 verify, the decrypt-capable flavor (the P2=0x82; the PIN =
    *  the ASCII digits, the space-padded to 8). */
+  /** The PW1's verify — THE SLOT LADDER (the counter's truth rides the
+   *  SW): the 0x82 (the spec v3's "the PW1 for the other PSOs" — the
+   *  decrypt's session) first; on any failure the 0x81 (the v2's/
+   *  scdaemon's PW1 slot) — the SAME PW1 backs both, so a correct PIN
+   *  verifies in either. The SW tells the story: 9000 = done; 63 CX =
+   *  the PIN genuinely rejected AND the attempts remaining named; a
+   *  6982-class pre-check = the card refused before comparing (the
+   *  touch-policy gate candidate). */
   async verifyPin(pin) {
     const bytes = Array.from(pin.toString()).map((c) => c.charCodeAt(0));
     while (bytes.length < 8) bytes.push(0x20);
-    await this.send(this.apdu(0x00, 0x20, 0x00, 0x82, bytes));
+    const sws = [];
+    for (const p2 of [0x82, 0x81]) {
+      try {
+        await this.send(this.apdu(0x00, 0x20, 0x00, p2, bytes));
+        if (sws.length) cardDebug(
+          "the PW1's verify landed on the P2=0x" + p2.toString(16) +
+          " after " + sws.join(", "));
+        return;
+      } catch (e) {
+        sws.push("0x" + (e.sw ? e.sw.toString(16).padStart(4, "0") : "????") +
+          "(P2=0x" + p2.toString(16) + ")");
+        // The 63CX = the counter's live response — the retry semantics
+        // belong to the caller; the other slots' shapes differ by the
+        // applet, so only the 63CX short-circuits the ladder (the
+        // counter's message = the same either way).
+        if (e.sw && (e.sw & 0xff00) === 0x6300) throw e;
+      }
+    }
+    const e = new Error("the PW1's verify rejected in both slots — " + sws.join(", "));
+    e.sw = sws.length ? 0x6982 : 0;
+    throw e;
   }
   async ensureDecVerified() {
     if (this.__pw1Verified) return true;
@@ -303,6 +331,7 @@ export class OpenPgpCard {
       const exponent = eBits === 17 ? [0x01, 0x00, 0x01] : null;
       return {
         rsa: true, modulusLen: bits / 8, exponent, fromComposite: true,
+        decFingerprint: c5.slice(20, 40),
       };
     }
   }
