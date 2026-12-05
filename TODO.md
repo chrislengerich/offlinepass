@@ -7,15 +7,23 @@
   the correct v6 ECDH session-data construction or the BC's guidance).
   The AEAD SEIPD-v2 public-key generation = not exposed by BC 1.87's
   PGPEncryptedDataGenerator (the SK-based builder only).
-- [ ] **Post-quantum crypto support** — the ML-KEM/ML-DSA composite
-  algorithms (the OpenPGP draft). THE PROBE (the BC 1.87 bump): the
-  low-level packet shapes exist (MLKEMCompositePublicBCPGKey) but the
-  HIGH-LEVEL OpenPGP layer (PGPPublicKey, the encryptor/decryptor
-  factories) has no ML-KEM paths yet — the encrypt/decrypt is not
-  implementable on BC 1.87. The prototype unblocks when BC ships the
-  high-level PQ OpenPGP (the 1.88+ watch); then: the key generation,
-  the PKESK/SKESK shapes, the migration. The card-side = the YubiKey
-  5.7+ PQ roadmap (the hardware ML-KEM = further out).
+- [x] **Post-quantum crypto support** — LANDED (the `feature/pq` branch):
+  the BC 1.88 pinned-source build (scripts/build-bc.sh — the RFC 9980
+  high-level stack), the SOFTWARE ML-KEM-768+X25519 vault recipient
+  (sealed under the AndroidKeyStore AES — the harvest-now-decrypt-later
+  defense), the HYBRID pastes (rev 3: the CEK under the ML-KEM ‖ ECDH
+  combiner; the v1 blob stays for old extensions), the RSA-2048
+  StrongBox screenlock signer (the v2 generation; the enc/dec purposes
+  born-but-dormant), and the PQ card's DECRYPT seam (the composite PKESK
+  field → the card verbatim; proven against BC's reference math).
+  REMAINING: (1) the PQ card's SIGN path — the OpenPGP v6 composite
+  signature packet (v4 sigs MUST NOT carry the composite algorithms; a
+  v6 sig-packet builder is needed) + the card's PSO:CDS contract for
+  ML-DSA (the exact (context, message) the card must sign for BC's
+  verifier to accept — unresolvable without the card spec/hardware);
+  (2) the card-side key GENERATION/import for the PQ slots (the draft
+  card spec's DOs); (3) the hardware (the YubiKey PQ firmware — the
+  Nitrokey-3 class is the practical target).
 - [ ] **The feature-complete Chrome extension** (the standalone client,
   the card-resident keys):
   - the card-over-WebUSB (the OpenPGP applet: the PIN, the PSO:DEC for
