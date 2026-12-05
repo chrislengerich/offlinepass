@@ -28,6 +28,8 @@ fun SetupTabScreen(
     recipientIds: List<Long>,
     onAddRecipient: () -> Unit,
     onAddCardRecipient: () -> Unit = {},
+    onAddPqRecipient: () -> Unit = {},
+    pqRecipientEnrolled: Boolean = false,
     onRemoveRecipient: (Long) -> Unit,
     signerLabel: String,
     onPickSigner: () -> Unit,
@@ -364,13 +366,30 @@ fun SetupTabScreen(
         }
         recipientIds.forEach { id ->
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("0x%016X".format(id), modifier = Modifier.weight(1f))
+                Text(
+                    if (pqRecipientEnrolled && id == com.offlinepass.app.vault.VaultSession.pqRecipientKeyId())
+                        "0x%016X (PQ)".format(id) else "0x%016X".format(id),
+                    modifier = Modifier.weight(1f))
                 TextButton(onClick = { onRemoveRecipient(id) }) { Text("Remove") }
             }
         }
         Button(onClick = onAddCardRecipient, enabled = busy == null,
             modifier = Modifier.fillMaxWidth()) {
             Text("Add the attached card as a recipient")
+        }
+        // THE PQ LAYER: the software ML-KEM-768+X25519 recipient (RFC 9980)
+        // — the harvest-now-decrypt-later defense. The secret half never
+        // leaves this phone (sealed under the AndroidKeyStore); the public
+        // half rides keys/encrypt/ like any recipient. Not a hardware gate
+        // — the card stays the gate; this opens the envelope when the card
+        // is away, and the history that survives a crypto break.
+        if (!pqRecipientEnrolled) {
+            Button(onClick = onAddPqRecipient, enabled = busy == null,
+                modifier = Modifier.fillMaxWidth()) {
+                Text("Add PQ recipient key (quantum-safe)")
+            }
+            Text("A software ML-KEM key, sealed on this phone — the vault opens with the card OR this key.",
+                style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = onAddRecipient, enabled = busy == null,
             modifier = Modifier.fillMaxWidth()) {

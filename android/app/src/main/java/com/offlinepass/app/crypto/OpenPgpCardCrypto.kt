@@ -14,6 +14,7 @@ import org.bouncycastle.openpgp.PGPSessionKey
 import org.bouncycastle.openpgp.PGPUtil
 import org.bouncycastle.openpgp.operator.AbstractPublicKeyDataDecryptorFactory
 import org.bouncycastle.openpgp.operator.PGPDataDecryptor
+import org.bouncycastle.openpgp.operator.PublicKeyDataDecryptorFactory
 import org.bouncycastle.openpgp.operator.bc.BcPGPDataEncryptorBuilder
 import org.bouncycastle.openpgp.operator.bc.BcPublicKeyKeyEncryptionMethodGenerator
 import org.bouncycastle.openpgp.operator.bc.BcSessionKeyDataDecryptorFactory
@@ -128,11 +129,19 @@ object OpenPgpCardCrypto {
      * op. Any PKESK the card cannot open (the checksum mismatch, the
      * malformed padding) fails fast and the next candidate is tried; a
      * card with no matching PKESK at all fails cleanly.
+     *
+     * [softwareDecryptors] maps a recipient key id to a SOFTWARE decryptor
+     * (today: the PQ ML-KEM composite layer — [PqRecipient]) that opens
+     * its own PKESK without the card. The dispatch prefers the card's
+     * PKESKs first (the hardware gate costs a touch; the software layer
+     * is the redundancy), so a card-presented unlock never touches the
+     * software key, and a card-absent unlock still opens the envelope.
      */
     suspend fun decrypt(
         msgBytes: ByteArray,
         preferredCardKeyIds: LongArray = LongArray(0),
-        cardDecrypt: suspend (ByteArray) -> ByteArray
+        cardDecrypt: suspend (ByteArray) -> ByteArray,
+        softwareDecryptors: Map<Long, PublicKeyDataDecryptorFactory> = emptyMap(),
     ): ByteArray {
         val decoder = PGPUtil.getDecoderStream(ByteArrayInputStream(msgBytes))
         val factory = PGPObjectFactory(decoder, JcaKeyFingerprintCalculator())
@@ -140,7 +149,8 @@ object OpenPgpCardCrypto {
             ?: throw PGPException("no encrypted data in the message")
         val pkesks = encList.filterIsInstance<PGPPublicKeyEncryptedData>().toMutableList()
             .sortedBy { pkesk ->
-                // The card's own PKESKs first; the others keep their order.
+                // The card's own PKESKs first; the software layer's next;
+                // the others keep their order.
                 val idx = preferredCardKeyIds.indexOf(pkesk.keyID)
                 if (idx >= 0) idx else preferredCardKeyIds.size
             }
@@ -149,11 +159,17 @@ object OpenPgpCardCrypto {
         val cardFactory = CardPublicKeyDecryptorFactory(cardDecrypt)
         var lastError: Exception? = null
         for (pkesk in pkesks) {
+            // THE PER-PKESK FACTORY: the software layer opens only ITS
+            // PKESK (the key material is per-recipient); the card factory
+            // answers everything else.
+            val software = softwareDecryptors[pkesk.keyID]
+            val usedFactory: PublicKeyDataDecryptorFactory = software ?: cardFactory
             try {
-                // BC recovers the session key THROUGH the card (the factory
-                // runs the card op + the strip; BC confirms the checksum —
-                // a wrong PKESK throws here) and then decrypts the SEIPD.
-                val sessionKey = pkesk.getSessionKey(cardFactory)
+                // BC recovers the session key THROUGH the factory (the card
+                // op + the strip, or the software decapsulation; BC confirms
+                // the checksum — a wrong PKESK throws here) and then
+                // decrypts the SEIPD.
+                val sessionKey = pkesk.getSessionKey(usedFactory)
                 val dataStream = pkesk.getDataStream(
                     BcSessionKeyDataDecryptorFactory(sessionKey))
                 val plain = unpack(dataStream)
@@ -171,7 +187,8 @@ object OpenPgpCardCrypto {
             }
         }
         throw PGPException(
-            "the card opens none of the ${pkesks.size} recipient(s): " +
+            "none of the ${pkesks.size} recipient(s) opened the message " +
+                "(the card + ${softwareDecryptors.size} software key(s)): " +
                 (lastError?.message ?: "unknown"), lastError)
     }
 

@@ -2583,9 +2583,27 @@ class MainActivity : androidx.activity.ComponentActivity() {
                             }
                         }
                     },
+                    onAddPqRecipient = {
+                        lifecycleScope.launch {
+                            status = when (val r = VaultSession.addPqRecipient()) {
+                                VaultSession.Result.Success -> "The PQ (ML-KEM) recipient added — " +
+                                    "the next save encrypts to it. The secret key is sealed on this phone."
+                                else -> "Add PQ key: $r"
+                            }
+                        }
+                    },
+                    pqRecipientEnrolled = VaultSession.pqRecipientKeyId() != -1L,
                     onRemoveRecipient = { id ->
-                        VaultSession.setRecipientKeyIds(VaultSession.recipientKeyIds() - id)
-                        status = "Recipient removed."
+                        if (id == VaultSession.pqRecipientKeyId()) {
+                            status = when (val r = VaultSession.removePqRecipient()) {
+                                VaultSession.Result.Success -> "The PQ recipient removed — " +
+                                    "the next save drops its PKESK."
+                                else -> "Remove PQ key: $r"
+                            }
+                        } else {
+                            VaultSession.setRecipientKeyIds(VaultSession.recipientKeyIds() - id)
+                            status = "Recipient removed."
+                        }
                     },
                     signerLabel = VaultSession.signingKeyId()
                         ?.let { id -> "0x%016X".format(id) + (VaultSession.signingKeyUserId()?.let { u -> " ($u)" } ?: "") }

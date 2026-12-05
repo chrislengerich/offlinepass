@@ -109,6 +109,7 @@ object YubiKitCardDecrypt {
         pin: CharArray,
         log: (String) -> Unit,
         touch: suspend (() -> ByteArray) -> ByteArray,
+        softwareDecryptors: Map<Long, org.bouncycastle.openpgp.operator.PublicKeyDataDecryptorFactory> = emptyMap(),
     ): ByteArray {
         val device = YubiKitSshAuth.findDevice(context)
             ?: throw java.io.IOException("no YubiKey connected")
@@ -195,22 +196,24 @@ object YubiKitCardDecrypt {
                 }
                 log("yubikit-decrypt: PIN verified (extended) — PSO:DEC next")
                 Log.i(TAG, "yubikit: PIN verified (extended) — PSO:DEC next ($commandLen-byte command)")
-                val plain = OpenPgpCardCrypto.decrypt(msgBytes, longArrayOf(decKeyId)) { mpiValue ->
-                    if (padded) {
-                        // RSA: the card wants the zero-padded MPI; the response
-                        // = the PKCS#1 type-2 block (or the unpadded M on the
-                        // newer applets — the factory handles both shapes).
-                        val paddedBlock = ByteArray(commandLen) { 0 }
-                        mpiValue.copyInto(paddedBlock, commandLen - mpiValue.size)
-                        touch { session.decrypt(paddedBlock) }
-                    } else {
-                        // ECDH: the card wants the bare ephemeral POINT (the
-                        // MPI value, the 0x04-prefixed SEC1 encoding) and
-                        // returns the plain session data (the card did the
-                        // RFC 6637 KDF + the AES-key-unwrap internally).
-                        touch { session.decrypt(mpiValue) }
-                    }
-                }
+                val plain = OpenPgpCardCrypto.decrypt(msgBytes, longArrayOf(decKeyId),
+                    softwareDecryptors = softwareDecryptors,
+                    cardDecrypt = { mpiValue ->
+                        if (padded) {
+                            // RSA: the card wants the zero-padded MPI; the response
+                            // = the PKCS#1 type-2 block (or the unpadded M on the
+                            // newer applets — the factory handles both shapes).
+                            val paddedBlock = ByteArray(commandLen) { 0 }
+                            mpiValue.copyInto(paddedBlock, commandLen - mpiValue.size)
+                            touch { session.decrypt(paddedBlock) }
+                        } else {
+                            // ECDH: the card wants the bare ephemeral POINT (the
+                            // MPI value, the 0x04-prefixed SEC1 encoding) and
+                            // returns the plain session data (the card did the
+                            // RFC 6637 KDF + the AES-key-unwrap internally).
+                            touch { session.decrypt(mpiValue) }
+                        }
+                    })
                 log("yubikit-decrypt: plaintext recovered (${plain.size}B)")
                 Log.i(TAG, "yubikit: plaintext recovered (${plain.size}B)")
                 return plain

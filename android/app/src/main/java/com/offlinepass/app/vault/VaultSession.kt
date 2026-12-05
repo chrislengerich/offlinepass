@@ -56,6 +56,7 @@ object VaultSession {
     )
 
     private const val TAG = "VaultSession"
+    private const val PQ_RECIPIENT_KEY_ID = "pqRecipientKeyId"
     private val PICK_SENTINEL = "pick-recipient@offlinepass.local"
     private lateinit var appContext: Context
 
@@ -92,11 +93,21 @@ object VaultSession {
     internal var vaultDecryptBytes: suspend (ByteArray) -> ByteArray = { bytes ->
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             val pin = yubikeyPin() ?: throw java.io.IOException("OpenPGP PIN cancelled")
+            // THE PQ LAYER'S DISPATCH: the envelope's PKESK key ids (a pure
+            // parse) decide whether the software ML-KEM decryptor rides
+            // along — card PKESKs first either way, so a card-presented
+            // unlock costs exactly the one card op.
+            val software = runCatching {
+                pqSoftwareDecryptor(com.offlinepass.app.crypto.OpenPgpCardCrypto
+                    .pkeskKeyIds(bytes))
+            }.getOrNull()
             val plain = try {
                 com.offlinepass.app.crypto.YubiKitCardDecrypt.decryptEnvelopeBytes(
                     appContext, bytes, pin,
                     log = { loadPhase(it) },
-                ) { op -> withTouchPrompt { op() } }
+                    softwareDecryptors = software?.let { mapOf(it.first to it.second) }
+                        ?: emptyMap(),
+                    touch = { op -> withTouchPrompt { op() } })
             } catch (e: com.offlinepass.app.crypto.OpenPgpPinRejected) {
                 // The card proved the cached PIN wrong — never retry it.
                 yubikeyPinInvalidate()
@@ -3217,6 +3228,98 @@ object VaultSession {
             }
         } finally {
             runCatching { connection.close() }
+        }
+    }
+
+    /**
+     * Adds the SOFTWARE PQ recipient (ML-KEM-768+X25519, RFC 9980) to the
+     * vault — the harvest-now-decrypt-later defense. The public half lands
+     * in `keys/encrypt/<keyid>.pub.asc` (the same record shape the card's
+     * DEC key uses; the merge/sync/gpg story is untouched); the secret half
+     * is sealed device-locally under the AndroidKeyStore's AES key
+     * (SecretStore) and never synced. The next save re-encrypts so the
+     * composite PKESK rides the envelope — from then on the envelope opens
+     * with EITHER the card (the hardware gate) or the software PQ key.
+     *
+     * No card, no PIN, no touch: the whole op is local crypto.
+     */
+    fun addPqRecipient(): Result {
+        val keyPair = try {
+            com.offlinepass.app.crypto.PqRecipient.generateKeypair()
+        } catch (e: Exception) {
+            return Result.Error("the PQ key generation failed: ${e.message}")
+        }
+        val keyId = keyPair.publicKey.keyID
+        // The repo's record (the public half).
+        val f = File(keysEncryptDir(), "%016X.pub.asc".format(keyId))
+        f.parentFile?.mkdirs()
+        f.writeText(com.offlinepass.app.crypto.PqRecipient.armoredPublicKey(keyPair.publicKey))
+        // The device's record (the secret half, sealed — SecretStore
+        // encrypts under the AndroidKeyStore's AES key on every write).
+        secretStore().save(pqSecretKeyStoreKey(keyId),
+            android.util.Base64.encodeToString(
+                com.offlinepass.app.crypto.PqRecipient.secretKeyBytes(keyPair),
+                android.util.Base64.NO_WRAP))
+        prefs().edit().putLong(PQ_RECIPIENT_KEY_ID, keyId).apply()
+        // The recipients += the PQ id; the save re-encrypts (the
+        // promote-if-stub covers the stub session — the same shape as
+        // addCardRecipient).
+        val ids = (recipientKeyIds() + keyId).distinct()
+        setRecipientKeyIds(ids)
+        Log.i(TAG, "addPqRecipient: ML-KEM-768+X25519 recipient 0x%016X added".format(keyId))
+        return Result.Success
+    }
+
+    /** Removes the SOFTWARE PQ recipient: the repo record is tombstoned by
+     *  the recipients' ledger update (the file itself is deleted), the
+     *  sealed secret is dropped. The already-sealed envelopes keep the
+     *  PQ PKESK until the next re-encryption — harmless (an unreadable
+     *  extra recipient), and the card still opens them. */
+    fun removePqRecipient(): Result {
+        val keyId = prefs().getLong(PQ_RECIPIENT_KEY_ID, -1L)
+        if (keyId == -1L) return Result.Error("no PQ recipient key is enrolled")
+        File(keysEncryptDir(), "%016X.pub.asc".format(keyId)).delete()
+        secretStore().delete(pqSecretKeyStoreKey(keyId))
+        prefs().edit().remove(PQ_RECIPIENT_KEY_ID).apply()
+        setRecipientKeyIds(recipientKeyIds().filter { it != keyId })
+        Log.i(TAG, "removePqRecipient: PQ recipient 0x%016X removed".format(keyId))
+        return Result.Success
+    }
+
+    fun pqRecipientKeyId(): Long = prefs().getLong(PQ_RECIPIENT_KEY_ID, -1L)
+
+    private fun pqSecretKeyStoreKey(keyId: Long) = "pq-recipient-%016X".format(keyId)
+
+    /** The SOFTWARE decryptor for the envelope's PQ PKESK, or null when no
+     *  PQ recipient is enrolled (or its secret no longer parses — the
+     *  decrypt then proceeds card-only and the PQ layer is skipped). The
+     *  unseal of the SecretStore blob is keystore-only (no user auth). */
+    private fun pqSoftwareDecryptor(keyIdsInMessage: List<Long>):
+        Pair<Long, org.bouncycastle.openpgp.operator.PublicKeyDataDecryptorFactory>? {
+        val keyId = pqRecipientKeyId()
+        if (keyId == -1L || keyId !in keyIdsInMessage) return null
+        val b64 = secretStore().read(pqSecretKeyStoreKey(keyId)) ?: return null
+        val bytes = try {
+            android.util.Base64.decode(b64, android.util.Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "pq-decrypt: the sealed secret is not base64 — PQ layer skipped")
+            return null
+        }
+        if (!com.offlinepass.app.crypto.PqRecipient.isOurSecretPacket(bytes)) {
+            Log.w(TAG, "pq-decrypt: the sealed secret does not parse — PQ layer skipped")
+            return null
+        }
+        val pub = try {
+            loadRecipientKeysFor(gitRoot(), longArrayOf(keyId)).firstOrNull()
+        } catch (e: Exception) {
+            Log.w(TAG, "pq-decrypt: the repo's PQ record is missing — PQ layer skipped (${e.message})")
+            return null
+        } ?: return null
+        return try {
+            keyId to com.offlinepass.app.crypto.PqRecipient.softwareDecryptor(bytes, pub)
+        } catch (e: Exception) {
+            Log.w(TAG, "pq-decrypt: the PQ decryptor failed to build — layer skipped (${e.message})")
+            null
         }
     }
 
