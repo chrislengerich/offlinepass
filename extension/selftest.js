@@ -31,6 +31,15 @@ const V = {
     iv: "EBESExQVFhcYGRob",
     ct: "wE8HlyTS7wSSIrNijKCBP3d0+aspPxEyNOgneGJoVDCVRJ/IjHNiX7hWYk7IFZDf"
   },
+  pqPubB64: "nNoci5gMPKmj6GospkxzG9PEXVeJV4sGZIBwH6RspcOiWuFcAegbRus30zCMEmSjjKBpQXUer5pJIokyFXJ3JxjKDAQKipC+JoMs2iCMjhmVDYGTZuBQJUsxJNmCtUKzxSjB+htA+hRDonRPliOqJUVo3BaQF2WywMRnfZR5f4W8RaVr2/XLl8PNK5Z/5iilN/iSiwUNzXV1Atx4/gVBGJNuwVItNJKVKotLTjAKMGgJgfALhQuwBSdjtUFNR+Nk8KKGRNUCAjtNR8LJo0osoSaXbanF4zK5fhyds8wvFOM69tjDYsTJnpWekMQu5FovPHM5lTdpEeyBaZQJwJVPK0K53dFwGSxW49dcJ5MFs9ErMXu74we7aFs43iVKWdY1dDluemiGqipvv7psWamMQ/ggDIWHvxHHHsavE4poELFI8iWrovxYnTEq4lYiELtkcIFtHFoqy6tUNjeFsDO5s7BDl/MwP0jNRJyouzAHnSXHq4WN++OeNsOnANmArofPUDeXj0lr33qe1dzOBVAcNauVF4QpNLx1+6trl1ZZmPlN7FW44aUH4iNPqtiEHBSlFOA5WFtph3qBA4VbZEQgZRWVKDxdD6RSOGaqDrWD5uaaaAW6DnRlQFhwE6gxJfMD7uoO1oFqHiI+W1FoZ9wEGQkvtWKowbKl2+VGNsB1obO3UtqeOFcxcZlQJ9ZnMnE9DLGD49nHRPI4uSZ98TxwzgaIPWFuSaJWgAJao2hjtPO4ThAQEHfLPYC/8npgOIi9KmW9kZNQDLlGApi/G7JTyfKocAZd4HxZxnsk6Fs8fyS9uwQvxTotx8ZRcFnHXKUlnpi2FmJYoLcAivy7dbA2skVfJ5Za+lgwV/hAE7hqmdLKkAaQyRt/rPMmi9k7BqSjC3UpBjlnI9poTHyr7lk++Ns7gFAmGwqygYJQ6XCfOfu9ERFmw+RBvnOkk9TOf/kdJWSzjjIjfHCj2yDMw6YfDWcthNWI0udFVLFdLCEBbUKrUCsBFbG4SdUKGuuDCKKQUKSynaLLlXk86VgONrh496kjohgka8kIo5QiV8NSXVVZdgCK+YJNj2SagfSCnZo+W6x6LBmPv8t06ggl/8qmBGKpD4fFzutPQHfMItVgZEqfi2tOckZkImjIV/RvtVslNHpnkhMIxBF8HjgGQoDAesluP7uMEshfo0U1r6MeAoSZHLaZNYzAwDOgQ/sM/vXOwZkIJ+Z+KjtGN0XA6TU+LVoX3cgVAXJJOzUhaHm9pWo54sw1EphJhkCkE1O5aLoJ10iFKPa1eDkvMbMcFqkPMcWL+4NXWlcfMshQ1oWs/7d7YSyhX3E3iJGhjedVv1LIiKaxvacJvmse1oeELOMf1/Ok+7uFTGoUIDUD6oqOP9JB4gHEa1quKHAuDVe/rQNTONmxX9EzRplKrkIEdyGD/klkTRYpvDGjJ6kULjeYcAXB6oNYTpugBLpaeZEF8ks49DmhSAsi+Zsa8rFEVyME5EZFVIHHDLtujnaOwshrb/Y+wVZ9AI21IeCFyvk+ruzPp+JUK92selVZoQZynDFFR/yTR4v+jlX7zqQ8EvVgwWM=",
+  pqSeedHex: "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+  pqSeedIvB64: "ICEiIyQlJicoKSor",
+  pqSeedCtB64: "YJtWy0z+cc3JdTBCarZv+NOjThMUTYYX6BBNIEBmMilHPu+bm5/FM4b1wWcu8sJrBFfNDRx7CFg5iOqC05L2029y6hRApFf4avwzzXppBy4=",
+  pqKemMsgHex: "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+  pqKemCtB64: "uFBBqCFNO/Eyg8B1pVeSDhbhAZbMUY4lX0bwvj+U4ZRGX7f1u2hNu5NsSOzwAHiuVtjYxHreWGdGkRObr/mzX/VM+S8nOxrk0/0TLT1cIxDVR2z8Pk6viEz6jSQkwC9av+O9Zqp5ufkWTAt6ZE+etq/wzce5f7c+4Mxr1JrpLXsE7azZSawemh9Y+DIsaHYl8Oo2Qti7CDgLGKTBChDCzrgBfZ5+gGcUq1vi1rP9rhtnkeQadTZazEycBsyY14FmCU3tQ99pavO2UvqcROPGE4IhJAMWjjHKUdBUcCi/TxqTRJQbV5zj4qcscQ2BElsaZtlpwQwnwsNUeayCc9+uT6zi0oKNWroGYSTNrKw1IJDQ+lDlVKAXxL7GKQepxn5NA36mAvBQkqVLAf68bjzSN4CsrjxDDXUUmeZ9iYZdsP3dOr6+SjxLpq/quS3UJo5GGGWUzI02IgBf9NQzObz2gSGr4DOiTxBZ6nt3OK5jvF7OSVBfJ0Sx7LqxubfaY8lpB3lgt6NCqlFRypZVf/YNPnCKElp3Hfs4AhQuHiRsVQbLpcBnDtU0/1ZPJ9BUKTRmVZPpGw/irfgrWogskp6JTvm9UaSq1BuBb4fw/aE2lg8L5tjb5/6vYwjf/ihvSjhB7NnuagzKhRdXcoR8ybkTAs///P9jC/8yTtGMLMnUyt9eeasnnTZZqFqvMqp9yGzrB7u8LkN0NdvbjC7OjUIgfFflWKHGAIpF2zrjK4IMU4FmQ0biKlUzAIpRJZXjkWPErT+Tb7O2RLmVbcOeFpDbZjXS7xTrAt6YLM9gpeo+/P1JhflcwObM0eP0PW1/zoBYzEiVCbX3FurD8wWUr2O2IVY9FGBIXRCDpyzVgyy5B7y+yGJHUKMd3LX3CNY/lcaXytMN5AHxhsVmtcdCi/08xzdlyl3HUAvupvrV8YlP+2d6LDffDWIrW+RQfL0lH348zL/YVZ03mq+k8VIW4uTOey8IAanwDE67GoWySOIDz1mvoqTI/5jIYq7HMGQMAeURAOTnXU4A6lSaAmu903YtH/ln+aQDPeGjt/TAi1OJf8qsffutxwHJZXcAWgVdAJtnoWc4lw402cdZrMkfiDOVwOdV9uA+6p3/Bi8cS5ZczJs2iOixOJH3kZeVCppS19hSm6NSEzwhKDifYR+t67bLvjdzqzXuAXXAkbxnc2iK832N49MxqViNH/XP/iUOvExPq29vCyb5Et/n9IglfXHKG7rYDdfafqtw8pW1RYt+tRkVL7yZtgdoqX7vYQH7bH/Dbx+DBXxEIQV3r2Hg/01xx4obffOCsCBX1DV6BMZGbHiRg4YNibPrH21EVbhiNksyPwrzvLQYdBLtcRr4dlCn42UO9YsEEu0NbvbDQ/hsM0XGSJxhamM3SahtSq/B6g1U1rwy99oPVTB9DRWD9EpQnkc1aGfyHFecSThhpfg51Wc=",
+  pqMlkemSsHex: "5b8d20c272a7b3ca606ca339ce7c09395df81b0405ff5f416ae2e07c00513fe4",
+  pqIvB64: "MDEyMzQ1Njc4OTo7",
+  pqctB64: "YMmXnsJnn5xgMkFmlvQttBi8CfW46d977+aUoPJzRDG9iiyjeyLr9JPqrxlMOzFN",
   payloadIvB64: "AQIDBAUGBwgJCgsM",
   payload: '{"itemId":"vec-item-0000","shareId":"local","data":{"type":"login","metadata":{"name":"Vector Test","itemUuid":"vec-item-0000"},"content":{"itemEmail":"","itemUsername":"vector","password":"s3cret-vector","urls":["https://example.test"],"totpUri":"","passkeys":[]}},"state":1}'
 };
@@ -88,6 +97,42 @@ async function main() {
       await LpWrap.unwrapPasteWithSeed(seedPriv, record, JSON.stringify(wrong));
     } catch (e) { rejected = true; }
     line(rejected, "no-matching-target rejected");
+
+    // 5b. THE PQ LAYER (rev 3): the vendored ML-KEM, the seed-derived
+    //     keypair, the shared secret, and the hybrid paste decrypt.
+    line(!!window.LpMlKem768, "vendored ML-KEM present (vendor/mlkem.js)");
+    const pqKp = window.LpMlKem768.keygen(LpWrap.hexToBytes(V.pqSeedHex));
+    line(LpWrap.b64(pqKp.publicKey) === V.pqPubB64,
+        "ML-KEM keygen(seed) reproduces the record's pqPub");
+    const pqSk = pqKp.secretKey;
+    const mlkemSs = window.LpMlKem768.decapsulate(LpWrap.unb64(V.pqKemCtB64), pqSk);
+    line(LpWrap.bytesToHex(new Uint8Array(mlkemSs)) === V.pqMlkemSsHex,
+        "ML-KEM decapsulate → the shared secret");
+    const pqSeed = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: LpWrap.unb64(V.pqSeedIvB64), additionalData: LpWrap.PQ_SEED_AAD },
+      await crypto.subtle.importKey("raw", kek, { name: "AES-GCM" }, false, ["decrypt"]),
+      LpWrap.unb64(V.pqSeedCtB64));
+    line(LpWrap.bytesToHex(new Uint8Array(pqSeed)) === V.pqSeedHex,
+        "PQ seed unwrap (the SAME touch-gated KEK)");
+    // The FULL hybrid decrypt path: the record carries the PQ fields, the
+    // paste's target-1 carries kem/pqiv/pqct — the rev-2 target-1 fields
+    // stay (old extensions keep working off them).
+    const pqRecord = Object.assign({}, record, {
+      pqPub: V.pqPubB64,
+      pqSeed: { iv: V.pqSeedIvB64, ct: V.pqSeedCtB64 },
+    });
+    const hybrid = JSON.parse(JSON.stringify(W));
+    hybrid.targets[0] = Object.assign({}, hybrid.targets[0], {
+      kem: V.pqKemCtB64, pqiv: V.pqIvB64, pqct: V.pqctB64,
+    });
+    const plainPq = await LpWrap.unwrapPasteWithKeys(
+      { seedPriv, pqSk }, pqRecord, JSON.stringify(hybrid));
+    line(plainPq === V.payload, "hybrid paste decrypt (the PQ layer opens)");
+    // THE FALLBACK: the same hybrid paste with the PQ layer absent (an old
+    // install) still opens via the rev-2 ECDH blob.
+    const plainFallback = await LpWrap.unwrapPasteWithKeys(
+      { seedPriv, pqSk: null }, pqRecord, JSON.stringify(hybrid));
+    line(plainFallback === V.payload, "v1 fallback decrypt (pqSk absent)");
 
     // 6. QRFT frame round-trip (encode like generator, decode like scanner)
     const text = '{"a":"' + "x".repeat(600) + '"}';

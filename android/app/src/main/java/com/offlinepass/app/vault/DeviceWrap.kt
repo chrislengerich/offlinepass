@@ -50,6 +50,14 @@ object DeviceWrap {
     private const val VERSION = 1
     private val PASTE_INFO = "offlinepass-paste-wrap-v1".toByteArray(Charsets.UTF_8)
     private const val AAD_PREFIX = "offlinepass-paste-wrap-v1:"
+    // THE HYBRID LAYER (rev 3): the second CEK wrap per target — the KEK
+    // combines the ML-KEM-768 share with the ECDH share (HKDF over the
+    // concatenation; the AAD binds both encapsulations' public material),
+    // so a paste's confidentiality rests on ML-KEM alone and survives a
+    // P-256 break. The v1 `iv`/`ct` ECDH blob stays in every target (old
+    // extensions read it; current ones prefer the hybrid).
+    private val HYBRID_INFO = "offlinepass-paste-wrap-v2-hybrid".toByteArray(Charsets.UTF_8)
+    private const val HYBRID_AAD_PREFIX = "offlinepass-paste-wrap-v2-hybrid:"
 
     /** Wraps [payloadJson] to every device in [devices] (≥1 required). */
     fun wrap(payloadJson: String, devices: List<DeviceRecord>): String {
@@ -70,11 +78,26 @@ object DeviceWrap {
             val iv = ByteArray(12).also(random::nextBytes)
             val aad = "$AAD_PREFIX${device.keyId}:${ephPubRaw.encodeB64()}"
             val ct = aesGcmEncrypt(kek, iv, aad.toByteArray(Charsets.UTF_8), cek)
-            targets.put(JSONObject()
+            val target = JSONObject()
                 .put("keyId", device.keyId)
                 .put("epk", ephPubRaw.encodeB64())
                 .put("iv", iv.encodeB64())
-                .put("ct", ct.encodeB64()))
+                .put("ct", ct.encodeB64())
+            // THE HYBRID WRAP (rev 3): only for paired records that carry
+            // the ML-KEM encapsulation key — the same CEK under the hybrid
+            // KEK, with its own IV and its own encapsulation ciphertext.
+            if (device.pqPub != null) {
+                val (kemCt, kemSs) = mlKemEncapsulate(device.pqPub.decodeB64(), random)
+                val ikm = kemSs + agreementSharedX(eph.private, device.pub.decodeB64())
+                val kek2 = Hkdf.derive(ikm, device.keyId.hexToBytes(), HYBRID_INFO, 32)
+                val iv2 = ByteArray(12).also(random::nextBytes)
+                val aad2 = hybridAad(device.keyId, kemCt, ephPubRaw)
+                val ct2 = aesGcmEncrypt(kek2, iv2, aad2.toByteArray(Charsets.UTF_8), cek)
+                target.put("kem", kemCt.encodeB64())
+                    .put("pqiv", iv2.encodeB64())
+                    .put("pqct", ct2.encodeB64())
+            }
+            targets.put(target)
         }
         return JSONObject()
             .put("v", VERSION)
@@ -92,7 +115,15 @@ object DeviceWrap {
         val keyIdHex: String,
         val ephScalar: ByteArray,
         val ephPubRaw: ByteArray,
-        val iv: ByteArray
+        val iv: ByteArray,
+        /** THE PQ LAYER (rev 3, optional): [pqPub] = the device's ML-KEM-768
+         *  encapsulation key; [pqMsg] = the FIXED 32-byte encapsulation
+         *  message (FIPS 203's m — BC and @noble/post-quantum derive the
+         *  same ciphertext + shared secret from the same (pk, m));
+         *  [pqIv] = the hybrid wrap's IV. */
+        val pqPub: ByteArray? = null,
+        val pqMsg: ByteArray? = null,
+        val pqIv: ByteArray? = null
     )
 
     internal fun wrapDeterministic(payloadJson: String, cek: ByteArray, targets: List<TestTarget>): String {
@@ -107,11 +138,25 @@ object DeviceWrap {
             val kek = targetKek(t.devicePubRaw, t.keyIdHex, ephPriv, t.ephPubRaw)
             val aad = "$AAD_PREFIX${t.keyIdHex}:${t.ephPubRaw.encodeB64()}"
             val ct = aesGcmEncrypt(kek, t.iv, aad.toByteArray(Charsets.UTF_8), cek)
-            arr.put(JSONObject()
+            val o = JSONObject()
                 .put("keyId", t.keyIdHex)
                 .put("epk", t.ephPubRaw.encodeB64())
                 .put("iv", t.iv.encodeB64())
-                .put("ct", ct.encodeB64()))
+                .put("ct", ct.encodeB64())
+            if (t.pqPub != null && t.pqMsg != null && t.pqIv != null) {
+                val pub = org.bouncycastle.crypto.params.MLKEMPublicKeyParameters(
+                    org.bouncycastle.crypto.params.MLKEMParameters.ml_kem_768, t.pqPub)
+                val out = org.bouncycastle.crypto.kems.MLKEMGenerator
+                    .internalGenerateEncapsulated(pub, t.pqMsg)
+                val ikm = out.secret + agreementSharedX(ephPriv, t.devicePubRaw)
+                val kek2 = Hkdf.derive(ikm, t.keyIdHex.hexToBytes(), HYBRID_INFO, 32)
+                val aad2 = hybridAad(t.keyIdHex, out.encapsulation, t.ephPubRaw)
+                val ct2 = aesGcmEncrypt(kek2, t.pqIv, aad2.toByteArray(Charsets.UTF_8), cek)
+                o.put("kem", out.encapsulation.encodeB64())
+                    .put("pqiv", t.pqIv.encodeB64())
+                    .put("pqct", ct2.encodeB64())
+            }
+            arr.put(o)
         }
         return JSONObject()
             .put("v", VERSION)
@@ -127,12 +172,34 @@ object DeviceWrap {
 
     /** ECDH(ephPriv, devicePub) → HKDF-SHA256(shared, salt = keyId, info). */
     private fun targetKek(devicePubRaw: ByteArray, keyIdHex: String, ephPriv: PrivateKey, ephPubRaw: ByteArray): ByteArray {
+        return Hkdf.derive(agreementSharedX(ephPriv, devicePubRaw), keyIdHex.hexToBytes(), PASTE_INFO, 32)
+    }
+
+    /** ECDH(ephPriv, devicePub) → the shared X coordinate (zero-padded 32B). */
+    private fun agreementSharedX(ephPriv: PrivateKey, devicePubRaw: ByteArray): ByteArray {
         val agreement = KeyAgreement.getInstance("ECDH")
         agreement.init(ephPriv)
         agreement.doPhase(importPublicKey(devicePubRaw), true)
-        val sharedX = agreement.generateSecret() // X coordinate, zero-padded
-        return Hkdf.derive(sharedX, keyIdHex.hexToBytes(), PASTE_INFO, 32)
+        return agreement.generateSecret() // X coordinate, zero-padded
     }
+
+    /**
+     * ML-KEM-768 encapsulation to the device's encapsulation key (BC's
+     * lightweight KEM — the same FIPS 203 math as the extension's vendored
+     * @noble/post-quantum). Returns (ciphertext 1088B, shared secret 32B).
+     */
+    private fun mlKemEncapsulate(pqPubRaw: ByteArray, random: SecureRandom): Pair<ByteArray, ByteArray> {
+        val pub = org.bouncycastle.crypto.params.MLKEMPublicKeyParameters(
+            org.bouncycastle.crypto.params.MLKEMParameters.ml_kem_768, pqPubRaw)
+        val out = org.bouncycastle.crypto.kems.MLKEMGenerator(random).generateEncapsulated(pub)
+        return out.encapsulation to out.secret
+    }
+
+    /** The hybrid target's AAD: both encapsulations' public material is
+     *  bound (the ECDH ephemeral point + the ML-KEM ciphertext), so the
+     *  wrapped CEK cannot be re-attached to a different exchange. */
+    private fun hybridAad(keyIdHex: String, kemCt: ByteArray, ephPubRaw: ByteArray): String =
+        "$HYBRID_AAD_PREFIX$keyIdHex:${kemCt.encodeB64()}:${ephPubRaw.encodeB64()}"
 
     private fun aesGcmEncrypt(key: ByteArray, iv: ByteArray, aad: ByteArray, plaintext: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

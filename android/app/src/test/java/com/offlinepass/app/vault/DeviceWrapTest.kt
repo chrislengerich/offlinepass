@@ -41,6 +41,66 @@ class DeviceWrapTest {
     private val vecT2Iv = hex("101112131415161718191a1b")
     private val vecT2Ct = "wE8HlyTS7wSSIrNijKCBP3d0+aspPxEyNOgneGJoVDCVRJ/IjHNiX7hWYk7IFZDf"
     private val vecPayload = """{"itemId":"vec-item-0000","shareId":"local","data":{"type":"login","metadata":{"name":"Vector Test","itemUuid":"vec-item-0000"},"content":{"itemEmail":"","itemUsername":"vector","password":"s3cret-vector","urls":["https://example.test"],"totpUri":"","passkeys":[]}},"state":1}"""
+  // the ML-KEM-768 encapsulation key (@noble/post-quantum 0.7.1, FIPS 203 — device_wrap_pq_constants.json)
+    private val vecPqPub = "9cda1c8b980c3ca9a3e86a2ca64c731bd3c45d5789578b066480701fa46ca5c3a25ae15c01e81b46eb37d3308c1264a38ca06941751eaf9a492289321572772718ca0c040a8a90be26832cda208c8e19950d819366e050254b3124d982b542b3c528c1fa1b40fa1443a2744f9623aa254568dc16901765b2c0c4677d94797f85bc45a56bdbf5cb97c3cd2b967fe628a537f8928b050dcd757502dc78fe054118936ec1522d3492952a8b4b4e300a30680981f00b850bb0052763b5414d47e364f0a28644d502023b4d47c2c9a34a2ca126976da9c5e332b97e1c9db3cc2f14e33af6d8c362c4c99e959e90c42ee45a2f3c733995376911ec81699409c0954f2b42b9ddd170192c56e3d75c279305b3d12b317bbbe307bb685b38de254a59d63574396e7a6886aa2a6fbfba6c59a98c43f8200c8587bf11c71ec6af138a6810b148f225aba2fc589d312ae2562210bb6470816d1c5a2acbab54363785b033b9b3b04397f3303f48cd449ca8bb30079d25c7ab858dfbe39e36c3a700d980ae87cf5037978f496bdf7a9ed5dcce05501c35ab9517842934bc75fbab6b97565998f94dec55b8e1a507e2234faad8841c14a514e039585b69877a8103855b644420651595283c5d0fa4523866aa0eb583e6e69a6805ba0e746540587013a83125f303eeea0ed6816a1e223e5b516867dc0419092fb562a8c1b2a5dbe54636c075a1b3b752da9e38573171995027d66732713d0cb183e3d9c744f238b9267df13c70ce06883d616e49a25680025aa36863b4f3b84e10101077cb3d80bff27a603888bd2a65bd9193500cb9460298bf1bb253c9f2a870065de07c59c67b24e85b3c7f24bdbb042fc53a2dc7c6517059c75ca5259e98b6166258a0b7008afcbb75b036b2455f27965afa583057f84013b86a99d2ca900690c91b7facf3268bd93b06a4a30b752906396723da684c7cabee593ef8db3b8050261b0ab2818250e9709f39fbbd111166c3e441be73a493d4ce7ff91d2564b38e32237c70a3db20ccc3a61f0d672d84d588d2e74554b15d2c21016d42ab502b0115b1b849d50a1aeb8308a29050a4b29da2cb95793ce9580e36b878f7a923a218246bc908a3942257c3525d555976008af9824d8f649a81f4829d9a3e5bac7a2c198fbfcb74ea0825ffcaa60462a90f87c5ceeb4f4077cc22d560644a9f8b6b4e7246642268c857f46fb55b25347a67921308c4117c1e38064280c07ac96e3fbb8c12c85fa34535afa31e0284991cb699358cc0c033a043fb0cfef5cec1990827e67e2a3b463745c0e9353e2d5a17ddc8150172493b35216879bda56a39e2cc351298498640a41353b968ba09d7488528f6b578392f31b31c16a90f31c58bfb83575a571f32c850d685acffb77b612ca15f71378891a18de755bf52c888a6b1bda709be6b1ed687842ce31fd7f3a4fbbb854c6a14203503ea8a8e3fd241e201c46b5aae28702e0d57bfad035338d9b15fd13346994aae4204772183fe49644d1629bc31a327a9142e37987005c1ea83584e9ba004ba5a799105f24b38f439a1480b22f99b1af2b144572304e446455481c70cbb6e8e768ec2c86b6ff63ec1567d008db521e085caf93eaeeccfa7e2542bddac7a5559a106729c314547fc93478bfe8e55fbcea43c12f560c163"
+  // the extension's ML-KEM seed (d||z, 64B)
+    private val vecPqSeed = "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+    private val vecPqSeedIv = "202122232425262728292a2b"
+  // the seed AES-GCM'd under the SAME touch-gated seed KEK (aad offlinepass-pq-seed-wrap-v1)
+    private val vecPqSeedCt = "YJtWy0z+cc3JdTBCarZv+NOjThMUTYYX6BBNIEBmMilHPu+bm5/FM4b1wWcu8sJrBFfNDRx7CFg5iOqC05L2029y6hRApFf4avwzzXppBy4="
+  // the FIXED 32B encapsulation message m (FIPS 203)
+    private val vecPqMsg = "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf"
+  // BC MUST reproduce this ciphertext from (vecPqPub, vecPqMsg) — the Android↔extension cross-check
+    private val vecPqKemCt = "b85041a8214d3bf13283c075a557920e16e10196cc518e255f46f0be3f94e194465fb7f5bb684dbb936c48ecf00078ae56d8d8c47ade58674691139baff9b35ff54cf92f273b1ae4d3fd132d3d5c2310d5476cfc3e4eaf884cfa8d2424c02f5abfe3bd66aa79b9f9164c0b7a644f9eb6aff0cdc7b97fb73ee0cc6bd49ae92d7b04edacd949ac1e9a1f58f8322c687625f0ea3642d8bb08380b18a4c10a10c2ceb8017d9e7e806714ab5be2d6b3fdae1b6791e41a75365acc4c9c06cc98d78166094ded43df696af3b652fa9c44e3c61382212403168e31ca51d0547028bf4f1a9344941b579ce3e2a72c710d81125b1a66d969c10c27c2c35479ac8273dfae4face2d2828d5aba066124cdacac352090d0fa50e554a017c4bec62907a9c67e4d037ea602f05092a54b01febc6e3cd23780acae3c430d751499e67d89865db0fddd3abebe4a3c4ba6afeab92dd4268e46186594cc8d3622005ff4d43339bcf68121abe033a24f1059ea7b7738ae63bc5ece49505f2744b1ecbab1b9b7da63c969077960b7a342aa5151ca96557ff60d3e708a125a771dfb3802142e1e246c5506cba5c0670ed534ff564f27d0542934665593e91b0fe2adf82b5a882c929e894ef9bd51a4aad41b816f87f0fda136960f0be6d8dbe7feaf6308dffe286f4a3841ecd9ee6a0cca85175772847cc9b91302cffffcff630bff324ed18c2cc9d4cadf5e79ab279d3659a85aaf32aa7dc86ceb07bbbc2e437435dbdb8c2ece8d42207c57e558a1c6008a45db3ae32b820c5381664346e22a5533008a512595e39163c4ad3f936fb3b644b9956dc39e1690db6635d2ef14eb02de982ccf60a5ea3efcfd4985f95cc0e6ccd1e3f43d6d7fce8058cc489509b5f716eac3f30594af63b621563d1460485d1083a72cd5832cb907bcbec8624750a31ddcb5f708d63f95c697cad30de401f186c566b5c7428bfd3cc73765ca5dc7500beea6fad5f1894ffb677a2c37df0d622b5be4507cbd251f7e3cccbfd8559d379aafa4f15216e2e4ce7b2f0801a9f00c4ebb1a85b248e203cf59afa2a4c8ff98c862aec730640c01e51100e4e75d4e00ea549a026bbdd3762d1ff967f9a4033de1a3b7f4c08b53897fcaac7dfbadc701c96577005a055d009b67a16738970e34d9c759acc91f883395c0e755f6e03eea9dff062f1c4b965ccc9b3688e8b13891f79197950a9a52d7d8529ba352133c2128389f611fadebb6cbbe3773ab35ee0175c091bc6773688af37d8de3d331a9588d1ff5cffe250ebc4c4fab6f6f0b26f912dfe7f488257d71ca1bbad80dd7da7eab70f295b5458b7eb519152fbc99b60768a97eef6101fb6c7fc36f1f83057c44210577af61e0ff4d71c78a1b7df382b02057d4357a04c6466c789183860d89b3eb1f6d4455b862364b323f0af3bcb4187412ed711af87650a7e3650ef58b0412ed0d6ef6c343f86c3345c6489c616a633749a86d4aafc1ea0d54d6bc32f7da0f55307d0d1583f44a509e47356867f21c579c493861a5f839d567"
+  // the ML-KEM shared secret
+    private val vecPqSs = "5b8d20c272a7b3ca606ca339ce7c09395df81b0405ff5f416ae2e07c00513fe4"
+    private val vecPqIv = "303132333435363738393a3b"
+  // the hybrid CEK wrap: AES-GCM(HKDF(ss_mlkem || sharedX, salt=keyId, info=v2-hybrid))
+    private val vecPqct = "YMmXnsJnn5xgMkFmlvQttBi8CfW46d977+aUoPJzRDG9iiyjeyLr9JPqrxlMOzFN"
+
+
+    @Test
+    fun wrapMatchesCrossImplVector_hybridPqTarget() {
+        // THE REV-3 HYBRID: target-1 carries the ML-KEM layer (the record's
+        // pqPub) — the same CEK under the hybrid KEK, with the v1 ECDH blob
+        // STILL present (old extensions keep working); target-2 stays
+        // ECDH-only (the pre-hybrid record).
+        val out = DeviceWrap.wrapDeterministic(vecPayload, vecCek, listOf(
+            DeviceWrap.TestTarget(vecDevicePub, vecKey1, vecEph1Scalar, vecEph1Pub, vecT1Iv,
+                pqPub = hex(vecPqPub), pqMsg = hex(vecPqMsg), pqIv = hex(vecPqIv)),
+            DeviceWrap.TestTarget(vecDevice2Pub, vecKey2, vecEph2Scalar, vecEph2Pub, vecT2Iv)))
+        val targets = org.json.JSONObject(out).getJSONArray("targets")
+        val t1 = targets.getJSONObject(0)
+        // THE V1 FIELDS SURVIVE (the backward-compat story).
+        assertEquals(vecT1Iv.encodeB64(), t1.getString("iv"))
+        assertEquals(vecT1Ct, t1.getString("ct"))
+        // THE BC↔NOBLE CROSS-CHECK: BC's ML-KEM encapsulation of the SAME
+        // (pk, m) reproduces the vendored implementation's ciphertext —
+        // FIPS 203 is deterministic given the message.
+        assertEquals(hex(vecPqKemCt).encodeB64(), t1.getString("kem"))
+        assertEquals(hex(vecPqIv).encodeB64(), t1.getString("pqiv"))
+        assertEquals(vecPqct, t1.getString("pqct"))
+        // target-2: no PQ fields (the record has no pqPub).
+        val t2 = targets.getJSONObject(1)
+        assertEquals(false, t2.has("kem"))
+        assertEquals(false, t2.has("pqct"))
+    }
+
+    @Test
+    fun recordRoundTripsPqFields() {
+        val record = sampleRecord().copy(
+            pqPub = hex(vecPqPub).encodeB64(),
+            pqSeedIv = hex(vecPqSeedIv).encodeB64(),
+            pqSeedCt = vecPqSeedCt)
+        val parsed = DeviceRecord.fromJson(record.toJsonObject())
+        assertNotNull(parsed)
+        assertEquals(hex(vecPqPub).encodeB64(), parsed!!.pqPub)
+        assertEquals(vecPqSeedCt, parsed.pqSeedCt)
+        // A PRE-HYBRID record parses with the PQ fields null.
+        val plain = DeviceRecord.fromJson(sampleRecord().toJsonObject())
+        assertNull(plain!!.pqPub)
+        assertNull(plain.pqSeedCt)
+    }
 
     private fun hex(s: String): ByteArray =
         ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }

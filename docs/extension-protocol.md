@@ -1,5 +1,15 @@
 # offlinepass device-wrap protocol (Chrome extension ⇄ Android)
 
+> **Rev 3 (this revision):** the HYBRID PQ layer — every pairing carries an
+> ML-KEM-768 key (the encapsulation key public, the 64-byte seed wrapped
+> under the same touch-gated seed KEK), and every PQ-capable target wraps
+> the CEK under the hybrid KEK (ML-KEM ‖ ECDH) in addition to the rev-2
+> ECDH blob, which stays so old extensions keep working. A current
+> extension prefers the hybrid: the paste's confidentiality rests on
+> ML-KEM alone and survives a P-256 break. ML-KEM is the vendored
+> `extension/vendor/mlkem.js` (@noble/post-quantum, the bundled build —
+> see its header for the versions and the rebuild recipe).
+>
 > **Naming note:** the wire constants (`offlinepass-device`,
 > `offlinepass-wrap`, `offlinepass-device-v1`, `offlinepass-seed-kek-v1`,
 > `offlinepass-paste-wrap-v1`) follow the product rename. The
@@ -61,12 +71,22 @@ math. The wrapped form has the same properties.)
 salt      = SHA-256("offlinepass-device-v1" || rawCredentialId)
 seed KEK  = HKDF-SHA256(ikm = PRF(salt), salt, info = "offlinepass-seed-kek-v1")
 seed      = ECDH P-256 keypair, stored as AES-GCM(pkcs8, seed KEK, aad = "offlinepass-seed-wrap-v1")
+pqSeed    = ML-KEM-768 seed (d||z, 64 B), stored as AES-GCM(pqSeed, seed KEK, aad = "offlinepass-pq-seed-wrap-v1")
+            (the SAME touch-gated KEK; keygen(pqSeed) deterministically rebuilds the secret key)
+pqPub     = ML-KEM-768 encapsulation key (public, rides the record)
 keyId     = hex( SHA-256(rawCredentialId)[0..8] )        (stable identity)
 cek       = random 32 bytes per paste
 payload   = AES-256-GCM(cek, iv_p, aad = "offlinepass-paste-wrap-v1", protonJson)
-per target: shared = ECDH(ephemeral priv, device pub) (X coordinate, 32B)
+per target (v1, every target — old extensions read this):
+            shared = ECDH(ephemeral priv, device pub) (X coordinate, 32B)
             kek_t  = HKDF-SHA256(shared, salt = keyId bytes, info = "offlinepass-paste-wrap-v1")
             ct_t   = AES-256-GCM(kek_t, iv_t, aad_t, cek)
+per target (rev 3, PQ-capable records only — a current extension prefers this):
+            (kem, ss_mlkem) = ML-KEM-768.Encaps(pqPub, m)
+            ikm_h  = ss_mlkem || shared            (the HYBRID combiner: PQ + classic)
+            kek_h  = HKDF-SHA256(ikm_h, salt = keyId bytes, info = "offlinepass-paste-wrap-v2-hybrid")
+            aad_h  = "offlinepass-paste-wrap-v2-hybrid:" + keyId + ":" + base64(kem) + ":" + base64(epk)
+            pqct   = AES-256-GCM(kek_h, iv_h, aad_h, cek)
 ```
 
 Target AAD string: `"offlinepass-paste-wrap-v1:" + keyId + ":" + base64(epk)`.
@@ -86,8 +106,17 @@ new UI:
 {"type": "offlinepass-device", "device": {
   "id": "<keyId>", "name": "<user label>", "credId": "<b64>",
   "pub": "<b64 raw point>", "keyId": "<hex8>", "added": <unix sec>,
-  "salt": "<b64>", "wrapped": {"iv": "<b64>", "ct": "<b64>"}}}
+  "salt": "<b64>", "wrapped": {"iv": "<b64>", "ct": "<b64>"},
+  "pqPub": "<b64 ML-KEM-768 encapsulation key>",          (rev 3, optional)
+  "pqSeed": {"iv": "<b64>", "ct": "<b64>"}}}              (rev 3, optional)
 ```
+
+The rev-3 fields ride the record when the pairing page ran with the
+vendored ML-KEM present; pre-hybrid records (and old extensions) simply
+lack them, and every consumer treats them as optional. `pqSeed` is the
+64-byte ML-KEM seed AES-GCM-wrapped under the SAME seed KEK as `wrapped`
+— the vault record stays public-data-only, and the vault backup (§6)
+carries the full PQ pairing state.
 
 The phone stores it in the envelope's top-level `devices` array (union by
 `keyId` in merges; same-`keyId` conflicts → **newer envelope's copy wins**;
@@ -99,7 +128,7 @@ The record doubles as the **pairing-state backup** (see §6): it contains
 everything the extension needs, wrapped seed included (itself encrypted
 under the PRF, inside the GPG vault — two independent layers).
 
-### 4.2 Wrapped paste (phone → extension) — rev 2: wrap-once, target-many
+### 4.2 Wrapped paste (phone → extension) — rev 3: hybrid targets
 
 The QRFT payload (the string the generator page transmits — it is gzipped
 and chunked by the QRFT layer like any other payload):
@@ -108,16 +137,27 @@ and chunked by the QRFT layer like any other payload):
 {"v": 1, "type": "offlinepass-wrap",
  "payload": {"iv": "<b64>", "ct": "<b64>"},
  "targets": [{"keyId": "<hex8>", "epk": "<b64 raw ephemeral point>",
-              "iv": "<b64>", "ct": "<b64>"}]}
+              "iv": "<b64>", "ct": "<b64>",
+              "kem": "<b64 ML-KEM ciphertext>",       (rev 3, optional)
+              "pqiv": "<b64>", "pqct": "<b64>"}]}     (rev 3, optional)
 ```
 
 - `payload.ct` decrypts (after a touch) to the usual Proton Pass JSON
   (item, array, or envelope) — the same payload shapes the plain QRFT path
   carries. Plain payloads (no `type: "offlinepass-wrap"`) remain accepted.
+- **Every target keeps the v1 ECDH blob** (`iv`/`ct`) — an OLD extension
+  (or an old record without `pqPub`) opens the paste exactly as rev 2. A
+  CURRENT extension PREFERS the hybrid blob (`kem`/`pqct`): the CEK is
+  wrapped under the hybrid KEK (the ML-KEM share ‖ the ECDH share), so the
+  paste's confidentiality rests on ML-KEM ALONE — a broken P-256 (the
+  harvest-now-decrypt-later adversary) recovers nothing from a recorded
+  QR. The AAD binds both encapsulations' public material (`keyId`, `kem`,
+  `epk`), so a wrapped CEK cannot be re-attached to a different exchange.
 - **Any one of the targets' keys opens the paste**: each target wraps the
   same CEK. The default export wraps to **all paired keys** (redundancy
-  matching the vault's multi-key model). Budget ≈170 chars per extra
-  target (~a couple of QR frames).
+  matching the vault's multi-key model). Budget: ≈170 chars per extra
+  v1 target; the hybrid blob adds ≈1.5 KB per PQ target (the ML-KEM
+  ciphertext alone is 1088 B) ≈ 6 extra QR frames.
 - The extension picks the target matching its local `keyId`.
 
 ### 4.3 QRFT framing (unchanged, upstream airgap-qr-offline)
@@ -190,6 +230,17 @@ sync via the normal git merge rules (newer wins).
   deriving the seed in memory. Compromise of the Chromebook (no touch), the
   key alone (no wrapped seed), or the vault alone (no key) each yield
   nothing on their own.
+- **The PQ boundary (rev 3):** the hybrid blob's confidentiality rests on
+  ML-KEM-768 ALONE (the ECDH share only widens the combiner) — a passive
+  QR recorder with a broken P-256 still gets nothing from a paste wrapped
+  by a current phone to a current extension. The v1 blob remains
+  decryptable under a broken P-256 by design (the old-extension fallback);
+  a QR recorded from a PRE-HYBRID pairing (no `pqPub`) has no PQ layer —
+  re-pair to upgrade.
+- The ML-KEM layer gates nothing: the security key's touch still gates the
+  seed unwrap (both seeds ride one KEK), and the AES keys still live in
+  extension memory, not in a chip. The PQ layer answers REMOTE ciphertext
+  capture; local-compromise boundaries are unchanged.
 - Decryption happens in extension memory; the secure element **gates** it.
   State this explicitly — the AES keys are not inside the chip.
 - `chrome.storage.local` holds public records + the wrapped seed only; the
@@ -206,7 +257,12 @@ sync via the normal git merge rules (newer wins).
 ## 8. Cross-implementation vectors
 
 `scripts/gen_device_wrap_vectors.py` generates fixed inputs/outputs for the
-whole chain (including a 2-target paste); both implementations assert them:
+whole chain (including a 2-target paste — target-1 hybrid, target-2
+pre-hybrid); both implementations assert them. The ML-KEM side's fixed
+inputs live in `scripts/device_wrap_pq_constants.json` (generated by the
+VENDORED @noble/post-quantum — see its provenance field; FIPS 203 is
+(pk, m)-deterministic, and the Android test asserts BC reproduces the same
+ciphertext, which is the Android↔extension cross-check):
 
 - Android: `android/app/src/test/.../DeviceWrapTest.kt` (JCE chain + RFC 5869
   HKDF test case)

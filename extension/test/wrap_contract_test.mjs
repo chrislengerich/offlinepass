@@ -20,6 +20,8 @@ const ok = (msg) => console.log("  ok — " + msg);
 
 // -- load wrap.js in a window shim (it targets the extension's window) ----
 globalThis.window = {};
+(0, eval)(readFileSync(new URL("../vendor/mlkem.js", import.meta.url), "utf8"));
+if (!globalThis.window.LpMlKem768) fail("vendor/mlkem.js did not install window.LpMlKem768");
 (0, eval)(readFileSync(new URL("../lib/wrap.js", import.meta.url), "utf8"));
 const Lp = globalThis.window.LpWrap;
 if (!Lp) fail("wrap.js did not install window.LpWrap");
@@ -31,6 +33,11 @@ const SEED_SCALAR = 0xf749eebdc6474685e543a5af8ad872d272d5e0c562dd390f6870877e65
 const KEY_ID = "72dbb7336c767800";
 const RECORD = {"id":KEY_ID,"name":"vector-key-72db","credId":"ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=","pub":"BCDrJBik1ztulBBV1OTCfTzv4jYxFNvAUgSJ+b/DFNJ9b9TamxTrUw6VRJ0kuRJPmNwspP6zsqXYrBwlSeVnocg=","keyId":KEY_ID,"added":1762500000,"salt":"q5oYXr3CRo9//Fj24tuSuUAAIqOrkORNlkzE7krAbYg=","wrapped":{"iv":"AAECAwQFBgcICQoL","ct":"cNRWuEn/6w2MxYuagfKPeiz4T1JW25sXSZ8Ggtf5md8D3B9yFzq9uSGKNefXXE1REV3pNZghf+eW8Y9UuhZ49ARVuuubi7W9w1dZgK51FgT7Kl3zU93xguKFvXhhJgCir8EGm7zrRMYgs1HrMB4mYe9k6kGIvX/viWNt2nEq3abQBVhJMXN+7CZiCTuou+uBOcbQmcCqwJsx8w=="}};
 const WRAPPED_JSON = '{"v":1,"type":"offlinepass-wrap","payload":{"iv":"AQIDBAUGBwgJCgsM","ct":"R34upos1iNjj3b4d1tbhox0jOlmuVuKVfvplOrLYjx6nTffd4OeljnpVkmjUlI037Qwr9KyS/xHY3sW79OHS38vmDQzSBVyVtK6wD9tTQ9Q5Rsn/lIm7cGTDfcINxnndV707p4KrjePVWqVtZbpPCqqs/OR99ey6umtuhrvVVyD8BAzrqG8on+jWBXdo6HpDTqqby1B8FNuviovrTFi8QNKBPXeXJwnPsuuxbpo5TQmpznOUNoYhLF+W5RF3wqEairvMrPp0ClzGqOMTiGcB4y6syKy8wOrnSPPQv5hJhaxzK6pd+eEjgSx9LGy2+1cBhZ/73OsbUw+dkkLEE8yZzwYeitXMJl/GMAI2sXI4bEAu1oVB0iCRjBtEqyCwR2fqW54lGw=="},"targets":[{"keyId":"72dbb7336c767800","epk":"BJp4HKbQVafzDQyf+Hk2xzn2gW719ecrS5RkBLChqDsqwZ+EKUXqK/ZaoWSbKwL/eYVMjV7PzUA4YuipfqZsccE=","iv":"AAECAwQFBgcICQoL","ct":"sXfCVNY7rbqdxEnqunN4eaD0OihCLT8j8Jfg3LAE5zAvkfzbMM25St9DiJqNwMn3"},{"keyId":"ca2a4fe727faaecf","epk":"BD+Vxfbt9v4Fx+Jp70KOphYUv0VvAWjdtGQXDmt2h0kanE+acKIkUzswe8fPd2Zoj9I+rFB56aqI9SRLA9FElRA=","iv":"EBESExQVFhcYGRob","ct":"wE8HlyTS7wSSIrNijKCBP3d0+aspPxEyNOgneGJoVDCVRJ/IjHNiX7hWYk7IFZDf"}]}';
+// -- the rev-3 PQ layer (scripts/device_wrap_pq_constants.json) ----------
+const PQ_RECORD_JSON = '{"id":"72dbb7336c767800","name":"vector-key-72db","credId":"ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=","pub":"BCDrJBik1ztulBBV1OTCfTzv4jYxFNvAUgSJ+b/DFNJ9b9TamxTrUw6VRJ0kuRJPmNwspP6zsqXYrBwlSeVnocg=","keyId":"72dbb7336c767800","added":1762500000,"salt":"q5oYXr3CRo9//Fj24tuSuUAAIqOrkORNlkzE7krAbYg=","wrapped":{"iv":"AAECAwQFBgcICQoL","ct":"cNRWuEn/6w2MxYuagfKPeiz4T1JW25sXSZ8Ggtf5md8D3B9yFzq9uSGKNefXXE1REV3pNZghf+eW8Y9UuhZ49ARVuuubi7W9w1dZgK51FgT7Kl3zU93xguKFvXhhJgCir8EGm7zrRMYgs1HrMB4mYe9k6kGIvX/viWNt2nEq3abQBVhJMXN+7CZiCTuou+uBOcbQmcCqwJsx8w=="},"pqPub":"nNoci5gMPKmj6GospkxzG9PEXVeJV4sGZIBwH6RspcOiWuFcAegbRus30zCMEmSjjKBpQXUer5pJIokyFXJ3JxjKDAQKipC+JoMs2iCMjhmVDYGTZuBQJUsxJNmCtUKzxSjB+htA+hRDonRPliOqJUVo3BaQF2WywMRnfZR5f4W8RaVr2/XLl8PNK5Z/5iilN/iSiwUNzXV1Atx4/gVBGJNuwVItNJKVKotLTjAKMGgJgfALhQuwBSdjtUFNR+Nk8KKGRNUCAjtNR8LJo0osoSaXbanF4zK5fhyds8wvFOM69tjDYsTJnpWekMQu5FovPHM5lTdpEeyBaZQJwJVPK0K53dFwGSxW49dcJ5MFs9ErMXu74we7aFs43iVKWdY1dDluemiGqipvv7psWamMQ/ggDIWHvxHHHsavE4poELFI8iWrovxYnTEq4lYiELtkcIFtHFoqy6tUNjeFsDO5s7BDl/MwP0jNRJyouzAHnSXHq4WN++OeNsOnANmArofPUDeXj0lr33qe1dzOBVAcNauVF4QpNLx1+6trl1ZZmPlN7FW44aUH4iNPqtiEHBSlFOA5WFtph3qBA4VbZEQgZRWVKDxdD6RSOGaqDrWD5uaaaAW6DnRlQFhwE6gxJfMD7uoO1oFqHiI+W1FoZ9wEGQkvtWKowbKl2+VGNsB1obO3UtqeOFcxcZlQJ9ZnMnE9DLGD49nHRPI4uSZ98TxwzgaIPWFuSaJWgAJao2hjtPO4ThAQEHfLPYC/8npgOIi9KmW9kZNQDLlGApi/G7JTyfKocAZd4HxZxnsk6Fs8fyS9uwQvxTotx8ZRcFnHXKUlnpi2FmJYoLcAivy7dbA2skVfJ5Za+lgwV/hAE7hqmdLKkAaQyRt/rPMmi9k7BqSjC3UpBjlnI9poTHyr7lk++Ns7gFAmGwqygYJQ6XCfOfu9ERFmw+RBvnOkk9TOf/kdJWSzjjIjfHCj2yDMw6YfDWcthNWI0udFVLFdLCEBbUKrUCsBFbG4SdUKGuuDCKKQUKSynaLLlXk86VgONrh496kjohgka8kIo5QiV8NSXVVZdgCK+YJNj2SagfSCnZo+W6x6LBmPv8t06ggl/8qmBGKpD4fFzutPQHfMItVgZEqfi2tOckZkImjIV/RvtVslNHpnkhMIxBF8HjgGQoDAesluP7uMEshfo0U1r6MeAoSZHLaZNYzAwDOgQ/sM/vXOwZkIJ+Z+KjtGN0XA6TU+LVoX3cgVAXJJOzUhaHm9pWo54sw1EphJhkCkE1O5aLoJ10iFKPa1eDkvMbMcFqkPMcWL+4NXWlcfMshQ1oWs/7d7YSyhX3E3iJGhjedVv1LIiKaxvacJvmse1oeELOMf1/Ok+7uFTGoUIDUD6oqOP9JB4gHEa1quKHAuDVe/rQNTONmxX9EzRplKrkIEdyGD/klkTRYpvDGjJ6kULjeYcAXB6oNYTpugBLpaeZEF8ks49DmhSAsi+Zsa8rFEVyME5EZFVIHHDLtujnaOwshrb/Y+wVZ9AI21IeCFyvk+ruzPp+JUK92selVZoQZynDFFR/yTR4v+jlX7zqQ8EvVgwWM=","pqSeed":{"iv":"ICEiIyQlJicoKSor","ct":"YJtWy0z+cc3JdTBCarZv+NOjThMUTYYX6BBNIEBmMilHPu+bm5/FM4b1wWcu8sJrBFfNDRx7CFg5iOqC05L2029y6hRApFf4avwzzXppBy4="}}';
+const PQ_WRAPPED_JSON = '{"v":1,"type":"offlinepass-wrap","payload":{"iv":"AQIDBAUGBwgJCgsM","ct":"R34upos1iNjj3b4d1tbhox0jOlmuVuKVfvplOrLYjx6nTffd4OeljnpVkmjUlI037Qwr9KyS/xHY3sW79OHS38vmDQzSBVyVtK6wD9tTQ9Q5Rsn/lIm7cGTDfcINxnndV707p4KrjePVWqVtZbpPCqqs/OR99ey6umtuhrvVVyD8BAzrqG8on+jWBXdo6HpDTqqby1B8FNuviovrTFi8QNKBPXeXJwnPsuuxbpo5TQmpznOUNoYhLF+W5RF3wqEairvMrPp0ClzGqOMTiGcB4y6syKy8wOrnSPPQv5hJhaxzK6pd+eEjgSx9LGy2+1cBhZ/73OsbUw+dkkLEE8yZzwYeitXMJl/GMAI2sXI4bEAu1oVB0iCRjBtEqyCwR2fqW54lGw=="},"targets":[{"keyId":"72dbb7336c767800","epk":"BJp4HKbQVafzDQyf+Hk2xzn2gW719ecrS5RkBLChqDsqwZ+EKUXqK/ZaoWSbKwL/eYVMjV7PzUA4YuipfqZsccE=","iv":"AAECAwQFBgcICQoL","ct":"sXfCVNY7rbqdxEnqunN4eaD0OihCLT8j8Jfg3LAE5zAvkfzbMM25St9DiJqNwMn3","kem":"uFBBqCFNO/Eyg8B1pVeSDhbhAZbMUY4lX0bwvj+U4ZRGX7f1u2hNu5NsSOzwAHiuVtjYxHreWGdGkRObr/mzX/VM+S8nOxrk0/0TLT1cIxDVR2z8Pk6viEz6jSQkwC9av+O9Zqp5ufkWTAt6ZE+etq/wzce5f7c+4Mxr1JrpLXsE7azZSawemh9Y+DIsaHYl8Oo2Qti7CDgLGKTBChDCzrgBfZ5+gGcUq1vi1rP9rhtnkeQadTZazEycBsyY14FmCU3tQ99pavO2UvqcROPGE4IhJAMWjjHKUdBUcCi/TxqTRJQbV5zj4qcscQ2BElsaZtlpwQwnwsNUeayCc9+uT6zi0oKNWroGYSTNrKw1IJDQ+lDlVKAXxL7GKQepxn5NA36mAvBQkqVLAf68bjzSN4CsrjxDDXUUmeZ9iYZdsP3dOr6+SjxLpq/quS3UJo5GGGWUzI02IgBf9NQzObz2gSGr4DOiTxBZ6nt3OK5jvF7OSVBfJ0Sx7LqxubfaY8lpB3lgt6NCqlFRypZVf/YNPnCKElp3Hfs4AhQuHiRsVQbLpcBnDtU0/1ZPJ9BUKTRmVZPpGw/irfgrWogskp6JTvm9UaSq1BuBb4fw/aE2lg8L5tjb5/6vYwjf/ihvSjhB7NnuagzKhRdXcoR8ybkTAs///P9jC/8yTtGMLMnUyt9eeasnnTZZqFqvMqp9yGzrB7u8LkN0NdvbjC7OjUIgfFflWKHGAIpF2zrjK4IMU4FmQ0biKlUzAIpRJZXjkWPErT+Tb7O2RLmVbcOeFpDbZjXS7xTrAt6YLM9gpeo+/P1JhflcwObM0eP0PW1/zoBYzEiVCbX3FurD8wWUr2O2IVY9FGBIXRCDpyzVgyy5B7y+yGJHUKMd3LX3CNY/lcaXytMN5AHxhsVmtcdCi/08xzdlyl3HUAvupvrV8YlP+2d6LDffDWIrW+RQfL0lH348zL/YVZ03mq+k8VIW4uTOey8IAanwDE67GoWySOIDz1mvoqTI/5jIYq7HMGQMAeURAOTnXU4A6lSaAmu903YtH/ln+aQDPeGjt/TAi1OJf8qsffutxwHJZXcAWgVdAJtnoWc4lw402cdZrMkfiDOVwOdV9uA+6p3/Bi8cS5ZczJs2iOixOJH3kZeVCppS19hSm6NSEzwhKDifYR+t67bLvjdzqzXuAXXAkbxnc2iK832N49MxqViNH/XP/iUOvExPq29vCyb5Et/n9IglfXHKG7rYDdfafqtw8pW1RYt+tRkVL7yZtgdoqX7vYQH7bH/Dbx+DBXxEIQV3r2Hg/01xx4obffOCsCBX1DV6BMZGbHiRg4YNibPrH21EVbhiNksyPwrzvLQYdBLtcRr4dlCn42UO9YsEEu0NbvbDQ/hsM0XGSJxhamM3SahtSq/B6g1U1rwy99oPVTB9DRWD9EpQnkc1aGfyHFecSThhpfg51Wc=","pqiv":"MDEyMzQ1Njc4OTo7","pqct":"YMmXnsJnn5xgMkFmlvQttBi8CfW46d977+aUoPJzRDG9iiyjeyLr9JPqrxlMOzFN"},{"keyId":"ca2a4fe727faaecf","epk":"BD+Vxfbt9v4Fx+Jp70KOphYUv0VvAWjdtGQXDmt2h0kanE+acKIkUzswe8fPd2Zoj9I+rFB56aqI9SRLA9FElRA=","iv":"EBESExQVFhcYGRob","ct":"wE8HlyTS7wSSIrNijKCBP3d0+aspPxEyNOgneGJoVDCVRJ/IjHNiX7hWYk7IFZDf"}]}';
+const PQ_SEED_HEX = "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf";
+const PQ_MLKEUM_SS_HEX = "5b8d20c272a7b3ca606ca339ce7c09395df81b0405ff5f416ae2e07c00513fe4";
 const EXPECTED = '{"itemId":"vec-item-0000","shareId":"local","data":{"type":"login","metadata":{"name":"Vector Test","itemUuid":"vec-item-0000"},"content":{"itemEmail":"","itemUsername":"vector","password":"s3cret-vector","urls":["https://example.test"],"totpUri":"","passkeys":[]}},"state":1}';
 
 // -- helpers ---------------------------------------------------------------
@@ -109,6 +116,40 @@ ok("prfSalt matches the device record's salt");
   const got = await Lp.unwrapPasteWithSeed(await seedPrivateKey(), RECORD, WRAPPED_JSON);
   if (got !== EXPECTED) fail("paste plaintext mismatch:\n  got:  " + got + "\n  want: " + EXPECTED);
   ok("unwrapPasteWithSeed = the device's expected plaintext (the ECDH/HKDF/GCM chain, rev-2 targets[] format)");
+}
+
+// -- 4b. THE PQ LAYER (rev 3): the hybrid contract --------------------------
+{
+  const pqRecord = JSON.parse(PQ_RECORD_JSON);
+  const pqWrapped = JSON.parse(PQ_WRAPPED_JSON);
+  if (!pqWrapped.targets[0].kem || !pqWrapped.targets[0].pqct) fail("the vector's target-1 lost the hybrid fields");
+  if (!pqWrapped.targets[1].ct || pqWrapped.targets[1].kem) fail("target-2 must stay ECDH-only (the mixed-envelope case)");
+
+  // The touch-gated seed KEK opens the PQ seed; the seed rebuilds the key.
+  const kek = await Lp.hkdf(PRF_OUT, Lp.unb64(pqRecord.salt), Lp.SEED_INFO, 32);
+  const pqSeed = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: Lp.unb64(pqRecord.pqSeed.iv), additionalData: Lp.PQ_SEED_AAD },
+    await crypto.subtle.importKey("raw", kek, { name: "AES-GCM" }, false, ["decrypt"]),
+    Lp.unb64(pqRecord.pqSeed.ct));
+  if (hex(new Uint8Array(pqSeed)) !== PQ_SEED_HEX) fail("the PQ seed unwrap mismatched the vector");
+  ok("PQ seed unwrap (the SAME touch-gated KEK, aad offlinepass-pq-seed-wrap-v1)");
+
+  const pqSk = window.LpMlKem768.keygen(new Uint8Array(pqSeed)).secretKey;
+  const ss = window.LpMlKem768.decapsulate(Lp.unb64(pqWrapped.targets[0].kem), pqSk);
+  if (hex(new Uint8Array(ss)) !== PQ_MLKEUM_SS_HEX) fail("the ML-KEM decapsulation mismatched the vector");
+  ok("ML-KEM decapsulate = the vector's shared secret (the phone's encapsulation, FIPS 203)");
+
+  // THE FULL HYBRID DECRYPT: one target opens under the hybrid KEK while
+  // the v1 ECDH blob stays in place (old extensions keep working).
+  const got = await Lp.unwrapPasteWithKeys({ seedPriv: await seedPrivateKey(), pqSk }, pqRecord, PQ_WRAPPED_JSON);
+  if (got !== EXPECTED) fail("hybrid paste plaintext mismatch:\n  got:  " + got);
+  ok("unwrapPasteWithKeys (hybrid) = the device's expected plaintext");
+
+  // THE FALLBACK: the same hybrid paste with no PQ layer (an old install)
+  // still opens via the rev-2 ECDH blob.
+  const gotFallback = await Lp.unwrapPasteWithKeys({ seedPriv: await seedPrivateKey(), pqSk: null }, pqRecord, PQ_WRAPPED_JSON);
+  if (gotFallback !== EXPECTED) fail("the v1 fallback broke");
+  ok("v1 fallback (pqSk absent) = the same plaintext");
 }
 
 // -- 5. negatives: a corrupted wrap must fail loudly ------------------------
