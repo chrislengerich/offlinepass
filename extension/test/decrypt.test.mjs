@@ -209,3 +209,63 @@ test("the PW1 gate: the wrong PIN rides the counter, the correct one on the retr
   assert.equal(tried.length, 2, "the counter rode the second prompt");
   setPinPrompt(null);
 });
+
+// -- THE PQ RECIPIENT'S ARRIVAL (the vault sealed to [card, PQ]) ----------
+// The PQ (ML-KEM composite) PKESK is one the card can never open — the
+// pre-filter must skip it (zero card ops) and the card's OWN PKESK must
+// still open the envelope.
+
+test("the PQ PKESK in the envelope: skipped by key-id, zero card ops on it", async () => {
+  const mine = await rsaRecipient();
+  const pqTarget = await rsaRecipient();   // a foreign recipient's slot
+  const blob = await envelopeTo([pqTarget, mine], PAYLOAD);  // the PQ's FIRST
+  // Patch the FIRST PKESK's algorithm byte to the ML-KEM composite (35):
+  // a real PQ envelope's PKESK looks exactly like this shape-wise (a v3
+  // PKESK whose algorithm byte says 35) — the field's bytes don't matter,
+  // the pipeline must never LOOK at them (the skip is by key-id).
+  const m = Buffer.from(blob);
+  let p = 0;
+  outer: while (p < m.length) {
+    const first = m[p]; const tag = first & 0x3f; const lt = first & 3;
+    let len, hdr;
+    if (lt === 0) { len = m[p + 1]; hdr = 2; }
+    else if (lt === 1) { len = ((m[p + 1] & 0x1f) << 8 | m[p + 2]) + 192; hdr = 3; }
+    else { len = (m[p + 1] << 24 | m[p + 2] << 16 | m[p + 3] << 8 | m[p + 4]); hdr = 5; }
+    if (tag === 1) { m[p + hdr + 9] = 35; break outer; }
+    p += hdr + len;
+  }
+  // The card WITH the DEC fingerprint (the real card's shape — the gate
+  // and the pre-filter both key on it) + the psodec counter.
+  const base = fakeRsaCard(mine, "old");
+  const decFingerprint = (() => {
+    // The tail must END-match the mine recipient's PKESK key-id — the
+    // ground truth is the envelope itself: walk to the SECOND tag-1
+    // packet (the envelope = [pqTarget, mine]) and take its 8-byte id,
+    // exactly the bytes parsePkesk renders as lowercase hex.
+    const m2 = Buffer.from(blob);
+    const ids = [];
+    let p2 = 0;
+    while (p2 < m2.length) {
+      const first = m2[p2]; const tag = first & 0x3f; const lt = first & 3;
+      let len, hdr;
+      if (lt === 0) { len = m2[p2 + 1]; hdr = 2; }
+      else if (lt === 1) { len = ((m2[p2 + 1] & 0x1f) << 8 | m2[p2 + 2]) + 192; hdr = 3; }
+      else { len = (m2[p2 + 1] << 24 | m2[p2 + 2] << 16 | m2[p2 + 3] << 8 | m2[p2 + 4]); hdr = 5; }
+      if (tag === 1) ids.push([...m2.slice(p2 + hdr + 1, p2 + hdr + 9)]
+        .map((b) => b.toString(16).padStart(2, "0")).join(""));
+      p2 += hdr + len;
+    }
+    const keyId = ids[1]; // mine's (the second PKESK)
+    const fp = Buffer.alloc(20);
+    Buffer.from(keyId, "hex").copy(fp, 12);
+    return new Uint8Array(fp);
+  })();
+  let psodecCalls = 0;
+  const counted = Object.assign(Object.create(base), {
+    decPublicKey: async () => ({ ...await base.decPublicKey(), decFingerprint }),
+    async psodec(ct, dk) { psodecCalls++; return base.psodec(ct, dk); },
+  });
+  const out = await decryptWithCard(m, counted, () => {});
+  assert.equal(new TextDecoder().decode(out.data), PAYLOAD);
+  assert.equal(psodecCalls, 1, "exactly ONE psodec — the card's own PKESK; the PQ one skipped");
+});

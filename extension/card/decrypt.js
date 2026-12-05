@@ -124,9 +124,13 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
   // burns on a card that wasn't the vault's recipient). The DEC's
   // fingerprint comes from the composite's C5 (the individual reads =
   // the firmware-refused); the PKESK's key ID = its last 8 bytes.
-  if (decKey.decFingerprint) {
-    const decTail = Array.from(decKey.decFingerprint.slice(12, 20))
-      .map((b) => b.toString(16).padStart(2, "0")).join("").toLowerCase();
+  // THE TAIL also drives the per-PKESK pre-filter below (the PQ
+  // recipient's arrival).
+  const decTail = decKey.decFingerprint
+    ? Array.from(decKey.decFingerprint.slice(12, 20))
+        .map((b) => b.toString(16).padStart(2, "0")).join("").toLowerCase()
+    : null;
+  if (decTail) {
     const pkeskIds = pkesks.map((pk) => {
       const parsed = parsePkesk(pk.body);
       return parsed ? parsed.keyId?.toLowerCase?.() ?? null : null;
@@ -146,6 +150,17 @@ export async function decryptWithCard(msgBytes, card, onLog = () => {}) {
     const pkesk = parsePkesk(pk.body);
     if (!pkesk) continue;
     if (pkesk.algorithm === 22) throw new DecryptError("EdDSA cannot decrypt");
+    // THE RECIPIENT PRE-FILTER (the PQ recipient's arrival): a
+    // multi-recipient envelope can carry PKESKs the card can never open
+    // (the PQ ML-KEM composite PKESK the card's firmware doesn't know;
+    // another device's recipient) — attempting them burns a doomed
+    // PSO:DEC and, if one sorts first, prompts the PIN for an exchange
+    // that was never going to succeed. When the DEC fingerprint is
+    // known, the card's OWN PKESK is the only one worth an APDU.
+    if (decTail && pkesk.keyId && !pkesk.keyId.endsWith(decTail)) {
+      onLog(`the PKESK ${pkesk.keyId.slice(-8)} is not this card's — skipped (no card op)`);
+      continue;
+    }
     // THE PW1 GATE: the freshly-plugged key's PSO:DEC fails with the
     // 6982/6985 (the user verification not satisfied) — the verifyPin
     // APDU is ready but needs the PIN from the UI hook. ONE prompt
