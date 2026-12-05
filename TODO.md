@@ -16,6 +16,12 @@
   StrongBox screenlock signer (the v2 generation; the enc/dec purposes
   born-but-dormant), and the PQ card's DECRYPT seam (the composite PKESK
   field → the card verbatim; proven against BC's reference math).
+  THE BC WATCH: the pin (118a29d9) is NEWER than any released artifact
+  (Maven tops out at 1.87 — no RFC 9980 high-level layer; no 1.88 tag
+  yet). When bcpg 1.88 ships on Maven Central: re-pin or drop the
+  local build entirely (the signed Central artifact = the simpler
+  supply chain), then re-run the interop + crypto suites
+  (scripts/test_pq_envelope_interop.py, the crypto package).
   REMAINING: (1) the PQ card's SIGN path — the OpenPGP v6 composite
   signature packet (v4 sigs MUST NOT carry the composite algorithms; a
   v6 sig-packet builder is needed) + the card's PSO:CDS contract for
