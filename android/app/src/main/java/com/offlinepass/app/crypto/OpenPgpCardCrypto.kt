@@ -62,6 +62,26 @@ object OpenPgpCardCrypto {
             secKeyData: Array<ByteArray>,
             pkeskVersion: Int
         ): ByteArray {
+            // THE PQ CARD BRANCH (the ML-KEM composites, RFC 9980): the
+            // algorithm-specific field = ecdhCipherText || mlkemCiphertext
+            // || sizeOctet [| symAlgOctet] || wrappedKey — NO MPI prefix
+            // (the size octet, not a bit-length, so mpiValue's stripping
+            // would corrupt it). The card receives the field VERBATIM and
+            // performs the decapsulation + the ECDH + the RFC 9980 key
+            // combiner internally, returning the plain session data
+            // (key || checksum — BC prepends the algorithm octet from the
+            // field itself, the same SK-alg handling the X25519 path has).
+            if (keyAlgorithm == org.bouncycastle.bcpg.PublicKeyAlgorithmTags.MLKEM768_X25519 ||
+                keyAlgorithm == org.bouncycastle.bcpg.PublicKeyAlgorithmTags.MLKEM1024_X448
+            ) {
+                val m = try {
+                    kotlinx.coroutines.runBlocking { cardDecrypt(secKeyData[0]) }
+                } catch (e: Exception) {
+                    throw PGPException("the card decrypt failed: ${e.message}", e)
+                }
+                if (m.size < 4) throw PGPException("the recovered session data too short")
+                return m
+            }
             val raw = try {
                 // runBlocking: the call chain is synchronous (BC's) and
                 // lives on Dispatchers.IO — the card op blocks this thread
@@ -204,6 +224,51 @@ object OpenPgpCardCrypto {
         val ids = encList.filterIsInstance<PGPPublicKeyEncryptedData>().map { it.keyID }
         if (ids.isEmpty()) throw PGPException("no PKESK in the message")
         return ids
+    }
+
+    /** One PKESK's algorithm-specific field, by recipient key id — the
+     *  PQ card path's raw command (a pure parse, no secrets). */
+    data class PkeskField(
+        val algorithm: Int,
+        val pkeskVersion: Int,
+        /** The raw algorithm-specific encrypted-session-key field (BC
+         *  already stripped the packet framing; the composite's bytes
+         *  start at the ECDH ciphertext). */
+        val field: ByteArray,
+    )
+
+    /**
+     * Walks the message's packets to the PKESK naming [keyId] and returns
+     * its algorithm + the raw algorithm-specific field. Unlike
+     * [pkeskKeyIds] this reads the RAW packets (BC's
+     * [org.bouncycastle.bcpg.PublicKeyEncSessionPacket] — public getters,
+     * no reflection), so the composite field survives byte-exactly (the
+     * wrapped-data classes hide it behind package-private access).
+     */
+    fun pkeskAlgorithmSpecific(msgBytes: ByteArray, keyId: Long): PkeskField? {
+        val decoder = PGPUtil.getDecoderStream(ByteArrayInputStream(msgBytes))
+        val raw = org.bouncycastle.bcpg.BCPGInputStream(decoder)
+        while (true) {
+            val packet = try {
+                raw.readPacket()
+            } catch (e: Exception) {
+                break // the stream's end (or a packet BC won't surface raw)
+            }
+            if (packet is org.bouncycastle.bcpg.PublicKeyEncSessionPacket &&
+                packet.keyID == keyId
+            ) {
+                val fields = packet.encSessionKey
+                if (fields.isEmpty()) throw PGPException("the PKESK carries no session-key field")
+                return PkeskField(packet.algorithm, packet.version, fields[0])
+            }
+            if (packet !is org.bouncycastle.bcpg.PublicKeyEncSessionPacket) {
+                // The first non-PKESK packet = the encrypted payload — the
+                // PKESKs all precede it; stop (reading INTO the SEIPD's
+                // stream would be wasted work and a possible hang).
+                break
+            }
+        }
+        return null
     }
 
     /** Builds a v4 RSA public-key packet from the RAW key material — the

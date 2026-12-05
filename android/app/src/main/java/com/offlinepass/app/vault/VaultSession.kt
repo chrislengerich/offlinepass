@@ -1015,7 +1015,7 @@ object VaultSession {
      *  in-window. Returns the user-facing status. */
     suspend fun enrollScreenlockSigning(activity: android.app.Activity?): String {
         val ensured = runCatching {
-            com.offlinepass.app.crypto.KeystoreSigner.ensureKey()
+            com.offlinepass.app.crypto.KeystoreSigner.ensureKey(appContext)
         }.getOrElse { return "Keystore signer unavailable: ${it.message}" }
 
         // 1. The screenlock's public material (the OpenSSH line — the

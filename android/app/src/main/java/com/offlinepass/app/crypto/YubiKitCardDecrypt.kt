@@ -60,6 +60,34 @@ object YubiKitCardDecrypt {
     fun isBlankFingerprint(fp: ByteArray?): Boolean =
         fp == null || fp.size < 20 || fp.all { it.toInt() == 0 }
 
+    /**
+     * THE PQ COMPOSITE FALLBACK: when the DEC slot's key type is beyond
+     * YubiKit's parser (an ML-KEM composite slot — a PQ-capable card),
+     * the PKESK naming the card's key decides: a composite algorithm's
+     * command = the PKESK's algorithm-specific field VERBATIM (the card
+     * performs the decapsulation + the ECDH + the RFC 9980 combiner
+     * internally — the same on-card shape as the EC slot's RFC 6637 KDF),
+     * unpadded. Anything else re-raises the original failure by name.
+     */
+    private fun compositeFallbackOrThrow(
+        msgBytes: ByteArray,
+        decKeyId: Long,
+        original: String
+    ): Pair<Int, Boolean> {
+        val composite = runCatching {
+            OpenPgpCardCrypto.pkeskAlgorithmSpecific(msgBytes, decKeyId)
+        }.getOrNull()
+        if (composite != null &&
+            (composite.algorithm == org.bouncycastle.bcpg.PublicKeyAlgorithmTags.MLKEM768_X25519 ||
+                composite.algorithm == org.bouncycastle.bcpg.PublicKeyAlgorithmTags.MLKEM1024_X448)
+        ) {
+            Log.i(TAG, "yubikit: PQ composite DEC (alg ${composite.algorithm}, " +
+                "${composite.field.size}B)")
+            return Pair(composite.field.size, false)
+        }
+        throw java.io.IOException(original)
+    }
+
     /** The DECRYPTION slot's key id — an unauthenticated read (no PIN, no
      *  touch). The id = the v4 fingerprint's low half — the same id the
      *  vault's PKESKs name. Used to auto-add the card as a new vault's
@@ -147,19 +175,29 @@ object YubiKitCardDecrypt {
                 // (the zero-padded MPI); EC = the ephemeral point (65 bytes
                 // for P-256, NO padding — the card performs the RFC 6637
                 // KDF + the AES-key-unwrap and returns the plain session
-                // data).
-                val (commandLen, padded) = when (val pub = session.getPublicKey(KeyRef.DEC)) {
-                    is PublicKeyValues.Rsa -> {
-                        val modulusLen = (pub.modulus.bitLength() + 7) / 8
-                        Pair(modulusLen, true)
+                // data). A PQ card's DEC slot (the ML-KEM composite) is a
+                // type YubiKit cannot parse at all — the composite fallback
+                // reads the PKESK's own field as the command.
+                val (commandLen, padded) = try {
+                    when (val pub = session.getPublicKey(KeyRef.DEC)) {
+                        is PublicKeyValues.Rsa -> {
+                            val modulusLen = (pub.modulus.bitLength() + 7) / 8
+                            Pair(modulusLen, true)
+                        }
+                        is PublicKeyValues.Ec -> {
+                            // The point length = the encoded SEC1 point's size
+                            // (65 bytes for P-256).
+                            Pair(pub.encodedPoint.size, false)
+                        }
+                        else -> compositeFallbackOrThrow(msgBytes, decKeyId,
+                            "the DECRYPTION slot key type is unsupported (${pub.javaClass.simpleName})")
                     }
-                    is PublicKeyValues.Ec -> {
-                        // The point length = the encoded SEC1 point's size
-                        // (65 bytes for P-256).
-                        Pair(pub.encodedPoint.size, false)
-                    }
-                    else -> throw java.io.IOException(
-                        "the DECRYPTION slot key type is unsupported (${pub.javaClass.simpleName})")
+                } catch (e: java.io.IOException) {
+                    throw e
+                } catch (e: Exception) {
+                    // YubiKit's own parser fails on a PQ slot before the
+                    // app ever sees a key type — the same fallback decides.
+                    compositeFallbackOrThrow(msgBytes, decKeyId, e.message ?: "card key read failed")
                 }
                 log("yubikit-decrypt: DEC key id 0x%016X, command $commandLen bytes (${if (padded) "RSA-padded" else "EC point"})".format(decKeyId))
                 Log.i(TAG, "yubikit: DEC key id 0x%016X, $commandLen-byte command (${if (padded) "RSA" else "ECDH"})".format(decKeyId))

@@ -59,20 +59,71 @@ def extract_signature(commit: bytes) -> bytes:
 def main() -> None:
     repo = sys.argv[1] if len(sys.argv) > 1 else "."
     ref = sys.argv[2] if len(sys.argv) > 2 else "HEAD"
+    # Optional: the public key file (default = the screenlock signer's).
+    pub_path = sys.argv[3] if len(sys.argv) > 3 else f"{repo}/keys/keystore-signer.pub"
     commit = commit_object(repo, ref)
     payload = signed_payload(commit)
     signature = extract_signature(commit)
 
-    pem = open(f"{repo}/keys/keystore-signer.pub", "rb").read()
+    pem = open(pub_path, "rb").read()
     open("/tmp/verify-pub.pem", "wb").write(pem)
     open("/tmp/verify-sig.der", "wb").write(signature)
     open("/tmp/verify-payload.bin", "wb").write(payload)
-    ok = subprocess.call(
-        ["openssl", "dgst", "-sha256", "-verify", "/tmp/verify-pub.pem",
-         "-signature", "/tmp/verify-sig.der", "/tmp/verify-payload.bin"],
-        stdout=subprocess.DEVNULL) == 0
+    alg = spki_algorithm(pem)
+    if alg == "ML-DSA-87":
+        # THE PQ CARD SIGNER (a YubiKey whose SIG slot carries ML-DSA-87):
+        # pure FIPS 204 — openssl ≥ 3.2 verifies with -rawin, no digest.
+        ok = subprocess.call(
+            ["openssl", "pkeyutl", "-verify", "-pubin",
+             "-inkey", "/tmp/verify-pub.pem", "-rawin",
+             "-in", "/tmp/verify-payload.bin",
+             "-sigfile", "/tmp/verify-sig.der"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+    elif alg == "RSA":
+        # THE V2 SCREENLOCK SIGNER: RSA-2048-PSS over SHA-384. The salt
+        # length recovers from the signature (`auto`) — BC's JCA PSS and
+        # openssl agree either way.
+        ok = subprocess.call(
+            ["openssl", "pkeyutl", "-verify", "-pubin",
+             "-inkey", "/tmp/verify-pub.pem",
+             "-in", "/tmp/verify-payload.bin",
+             "-sigfile", "/tmp/verify-sig.der",
+             "-digest", "sha384",
+             "-pkeyopt", "rsa_padding_mode:pss",
+             "-pkeyopt", "rsa_pss_saltlen:auto"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+    elif alg == "EC":
+        # THE LEGACY SCREENLOCK SIGNER: EC P-256, SHA256withECDSA.
+        ok = subprocess.call(
+            ["openssl", "dgst", "-sha256", "-verify", "/tmp/verify-pub.pem",
+             "-signature", "/tmp/verify-sig.der", "/tmp/verify-payload.bin"],
+            stdout=subprocess.DEVNULL) == 0
+    else:
+        print(f"screenlock commit signature: UNKNOWN KEY ALGORITHM ({alg})")
+        sys.exit(1)
     print("screenlock commit signature: " + ("VALID" if ok else "INVALID"))
     sys.exit(0 if ok else 1)
+
+
+# The SPKI AlgorithmIdentifier OIDs (DER encodings — substring probes on
+# the decoded PEM body; the ML-DSA OIDs are FIPS 204's, .19 = ML-DSA-87).
+_OIDs = [
+    ("ML-DSA-87", bytes.fromhex("0609608648016503040313")),
+    ("ML-DSA-65", bytes.fromhex("0609608648016503040312")),
+    ("RSA", bytes.fromhex("06092a864886f70d010101")),
+    ("EC", bytes.fromhex("06072a8648ce3d0201")),
+]
+
+
+def spki_algorithm(pem: bytes) -> str:
+    body = b"".join(
+        line.strip() for line in pem.split(b"\n")
+        if line and not line.startswith(b"-----"))
+    der = base64.b64decode(body)
+    for name, oid in _OIDs:
+        if oid in der:
+            return name
+    return "unknown"
 
 
 if __name__ == "__main__":
