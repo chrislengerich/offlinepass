@@ -6,6 +6,68 @@ is folded into the release notes (`scripts/release.sh` writes
 `RELEASE_NOTES.md` at build stage) and any standing README claims are
 updated; the entries then move under that release's version heading here.
 
+## v0.11.0 (unreleased)
+
+### Android
+
+- **Post-quantum vault encryption (opt-in)** — Setup gains **"Add PQ
+  recipient key (quantum-safe)"**: a software ML-KEM-768+X25519 key
+  (RFC 9980) joins the card's DEC key as an envelope recipient. From
+  the next save, the vault's confidentiality rests on ML-KEM *in
+  addition to* the card's RSA — everything sealed after that survives
+  a future elliptic-curve break (the harvest-now-decrypt-later
+  defense). The secret half is sealed on the phone under the
+  AndroidKeyStore's AES key and never synced; the envelope still opens
+  with the card alone, and the PQ layer opens it when the card is
+  elsewhere. Removing the PQ key drops both halves cleanly.
+- **The screenlock signing key is now RSA-2048 on StrongBox** — new
+  screenlock enrollments generate an RSA-2048 key backed by the secure
+  element when the device declares it (the TEE otherwise), signing
+  commits with PSS/SHA-384: the commit history's authorship survives
+  what the NIST P-256 curve does not (the key's public half is public
+  by design — GitHub carries it). The key is born with the
+  encrypt/decrypt capabilities too, ready for the future recipient
+  role. **Existing deployments keep their EC P-256 key signing** until
+  an explicit re-enroll; both generations verify through
+  `scripts/verify-commit-sig.py`.
+- **A PQ card's decrypt works** — a security key whose DEC slot
+  carries the ML-KEM composite (RFC 9980; Nitrokey-3-class firmware)
+  decrypts the vault through the same PIN + touch flow: the composite
+  ciphertext goes to the card verbatim and the card does the PQ math
+  internally. Proven against BouncyCastle's reference implementation;
+  the hardware is the gate for the rest.
+- **The crypto library upgrade** — Bouncy Castle now builds **from
+  source at a pinned SHA** (`scripts/build-bc.sh` → the local Maven
+  repo): the post-quantum OpenPGP layer (RFC 9980) is not on Maven
+  Central yet, so the supply chain is the script + the SHA — every
+  byte of the crypto library is inspectable, the diff vs upstream is
+  tooling-only. The gpg story is unchanged and proven: gpg 2.4 (no PQ
+  support) still opens PQ-bearing vaults via its own key; gpg 2.5+
+  understands the PQ recipient natively.
+
+### Extension
+
+- **Hybrid PQ pastes** — pairing now also generates an ML-KEM-768 key
+  (the vendored `vendor/mlkem.js`, @noble/post-quantum — deterministic
+  across Chromebooks, no browser-API roulette). Pastes from a current
+  phone wrap their key under the **hybrid of ML-KEM and ECDH**: a QR
+  recorded off the screen is confidential under ML-KEM alone, so a
+  future P-256 break recovers nothing from it. The touch ceremony is
+  unchanged (one touch unwraps both secrets), the pairing QR grows
+  ~7 frames once, and **old extensions keep working** — every paste
+  still carries the rev-2 blob they read.
+
+### Repository
+
+- **The cross-tool proofs, scripted** — `scripts/test_pq_envelope_interop.py`
+  (the gpg-decodes-a-PQ-bearing-vault property),
+  `scripts/test_verify_commit_sig.py` (all three signer generations'
+  verify branches), and the paste-protocol vectors extended to the
+  hybrid format — the Android, the extension, and the python sides
+  assert the same fixed numbers.
+- The paste protocol spec (`docs/extension-protocol.md`) is rev 3; the
+  key-type matrix and the threat posture live in the top-level README.
+
 ## v0.10.6
 
 ### Android

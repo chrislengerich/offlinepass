@@ -32,7 +32,7 @@ decrypt), **AUT** (the SSH sync auth). The supported flavors per slot
 | Slot | Supported | Notes |
 |---|---|---|
 | SIGN | RSA-2048/3072/4096, ECDSA **NIST-P256/P-384/P-521**, **Ed25519** | the commit-signature builder covers all three (the Ed25519 = PureEdDSA over the SHA-256 digest per the card spec) |
-| DEC | RSA-2048/3072/4096, ECDH **NIST-P256/P-384/P-521/Curve25519** | the vault decrypt, the curve sweep proven by test |
+| DEC | RSA-2048/3072/4096, ECDH **NIST-P256/P-384/P-521/Curve25519** | the vault decrypt, the curve sweep proven by test; a **PQ card's ML-KEM composite DEC slot** rides the composite decrypt seam (the PKESK field → the card verbatim, `CompositeCardDecryptTest`) |
 | AUT | RSA-2048/3072 (4096 = a USB dead end), ECDSA, **Ed25519** | the SSH sync auth |
 
 The modern all-ECC setup (cv25519 DEC + ed25519 SIGN/AUT) is the
@@ -234,7 +234,7 @@ nothing is wiped.
 | Git history | Signed ciphertext commits only. | The rollback/audit without exposing content. |
 | SharedPreferences | The config: the remote, the recipient emails/ids, the signing mode, the screenlock toggle. | Non-secret. |
 | SecretStore (the prefs) | The GitHub PAT. | An AES-256-GCM blob wrapped by the TEE-held Keystore key. |
-| AndroidKeyStore | The seal AES key (`offlinepass-seal-aes`), the screenlock EC signing key. | TEE-held; the auth gating per the above. |
+| AndroidKeyStore | The seal AES key (`offlinepass-seal-aes`), the screenlock signing key (`offlinepass-commit-signer-v2`: **RSA-2048**, StrongBox-backed when the device declares the feature, PSS/SHA-384 + the PKCS#1 schemes + the PKCS#1 encryption padding declared at keygen — the enc/dec purposes are born-but-dormant; the legacy generation `offlinepass-commit-signer` = EC P-256, still signing on existing deployments). | TEE/SE-held; the auth gating per the above. |
 
 **The stub session model (the screenlock enrolled):**
 

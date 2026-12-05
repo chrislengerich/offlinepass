@@ -27,7 +27,7 @@ Key Features:
 - Share passwords via QR codes (qrft.org) to other phones or friends (encrypted) or to desktop (via the Chrome extension: https://github.com/chrislengerich/offlinepass/blob/main/extension/README.md), without logging in.
 - Back up to any Git remote (VPC or public Internet) or USB cold storage, allowing for decentralized and self-hosted state.
 - Low-dependency vault format - single git repo that can also be decrypted using GPG and linux tools.
-- Low-dependency supply chain - security keys and cellphone screenlocks.
+- Low-dependency supply chain - security keys and cellphone screenlocks; the crypto library (Bouncy Castle) builds from source at a pinned SHA (`scripts/build-bc.sh`) until the PQ release ships to Maven Central.
 - Import/export from Proton Pass and Google Passwords.
 - Will make smoothie for you, if you ask it nicely (or so I’ve heard).
 
@@ -62,7 +62,7 @@ over NFC/USB) — see the step-by-step in
 | Layer | What | Details |
 |---|---|---|
 | Vault file (`state/10.gpg`) | OpenPGP SEIPD | AES-256 session key, MDC-integrity-checked, encrypted to the recipients' public keys |
-| Recipient key types | RSA-3072 / RSA-4096 / **ECDH P-256** | RSA (the screenlock-derived key, the card's DEC slot) and EC (the card's EC DEC slot) — the encrypt side accepts any BC-supported OpenPGP public key |
+| Recipient key types | RSA-4096 (the card's DEC slot), EC (the card's EC DEC slot), **ML-KEM-768+X25519 (PQ, opt-in)** | the encrypt side accepts any BC-supported OpenPGP public key; the PQ layer is a SOFTWARE composite key (RFC 9980, algorithm 35) whose secret half is sealed device-locally under the AndroidKeyStore's AES key — never synced; the harvest-now-decrypt-later defense (an envelope opens with the card OR the PQ layer) |
 | Device-local sealed cache | AES-256-GCM | each item's secrets sealed directly under the screenlock-gated AndroidKeyStore key (no KEK, no wrapping layer); never synced |
 
 ### Authentication types
@@ -70,9 +70,36 @@ over NFC/USB) — see the step-by-step in
 | What | Where | Mechanism |
 |---|---|---|
 | Hardware security key | the vault decrypt, the commit signing, the SSH sync | OpenPGP card: the PIN + the touch per operation (PSO:DEC / internally consistent) |
-| Device screenlock | the entry gate, the at-rest seal, screenlock commit signing | the AndroidKeyStore keys gated by biometric/PIN (the 60 s validity window) |
-| SSH keys over GitHub | the git sync transport | `rsa-sha2-256`/`rsa-sha2-512`, `ecdsa-sha2-nistp256`, `ssh-ed25519` |
+| Device screenlock | the entry gate, the at-rest seal, screenlock commit signing | the AndroidKeyStore keys gated by biometric/PIN (the 60 s validity window); the signing key = **RSA-2048, StrongBox-backed when the device declares the feature** (PSS/SHA-384; the legacy generation = EC P-256, still signing on existing deployments) |
+| SSH keys over GitHub | the git sync transport | `rsa-sha2-256`/`rsa-sha2-512`, `ecdsa-sha2-nistp256`, `ssh-ed25519`, `ssh-rsa` |
 | HTTPS + PAT | the git sync transport (deprecated) | the fine-grained PAT, stored encrypted |
+
+### The PQ layers (the quantum posture)
+
+Three independent layers landed, each answering a different face of the
+"assume P-256 is broken" threat model:
+
+1. **The vault's PQ recipient** — a software ML-KEM-768+X25519 composite
+   key (RFC 9980) beside the card's DEC key: the confidentiality of
+   everything sealed after it was added survives an ECDLP break. gpg
+   2.4 (no PQ support) still opens such vaults via its own recipient —
+   it skips the unknown-algorithm PKESK; gpg 2.5+ understands it
+   natively (proven by `scripts/test_pq_envelope_interop.py`).
+2. **The hybrid pastes** (the QRFT transfers to the Chrome extension) —
+   the paste's CEK wraps under a hybrid KEK (the ML-KEM share ‖ the
+   ECDH share): a recorded QR is confidential under ML-KEM alone. Old
+   extensions keep working off the rev-2 blob every target still
+   carries (`docs/extension-protocol.md` rev 3).
+3. **The RSA-2048 commit signer** — the screenlock signing key's current
+   generation is RSA-2048 (StrongBox-backed where available,
+   PSS/SHA-384): the commit history's authorship survives what the
+   NIST curve does not. The legacy EC generation keeps signing on
+   existing deployments until a re-enroll.
+
+The PQ crypto's supply chain: Bouncy Castle is built **from source at a
+pinned SHA** (`scripts/build-bc.sh` → mavenLocal) because the RFC 9980
+layer has not shipped to Maven Central yet — every byte of the crypto
+library is inspectable, and the diff vs upstream is tooling-only.
 
 ## Key-type support roadmap
 
@@ -89,7 +116,9 @@ algorithm); the card-side decrypt/sign needs per-algorithm support:
 | ECDH Curve25519 (DEC) | — | ✓ | the same flow (the v6-era packets; the card applet 5.7+ / the OpenPGP 3.4 cards) |
 | Ed25519 (SIG/AUT) | ✓ | n/a | supported — the alg-22 sig body (the card PureEdDSAs the raw SHA-256 digest per the card spec's digest-only PSO:CDS; the BC round-trip test pins it) |
 | RSA-2048 (any slot) | supported | supported | the same paths as RSA-4096 (the shorter moduli) |
-| ML-KEM / ML-DSA (PQ) | — | — | **not supported** — BC 1.87 has the low-level packet shapes but no high-level OpenPGP PQ paths; unblocks with BC 1.88+ (and the PQ hardware is further out) — see TODO.md |
+| **ML-KEM-768+X25519 (PQ, the vault recipient)** | — | ✓ | **supported** — a SOFTWARE composite recipient (RFC 9980, algorithm 35, v4 key) beside the card's DEC key: the secret half sealed device-locally, the public half rides `keys/encrypt/` like any recipient (`PqRecipient`); the multi-recipient dispatch opens the envelope with the card OR the PQ layer |
+| **ML-KEM composite (PQ, a PQ card's DEC slot)** | — | ✓ | the decrypt seam: the composite PKESK's field → the card verbatim, the card performs the decapsulation + the ECDH + the RFC 9980 combiner internally (the same on-card shape as the EC slot's RFC 6637 KDF); hardware = the Nitrokey-3-class firmware (proven against BC's reference math, `CompositeCardDecryptTest`) |
+| ML-DSA (PQ, a PQ card's SIG slot) | ✓ | n/a | **remaining** — the OpenPGP v6 composite signature packet (v4 sigs MUST NOT carry the composite algorithms; a v6 sig-packet builder) + the card's PSO:CDS contract for ML-DSA; the verify side is READY (`scripts/verify-commit-sig.py` handles ML-DSA-87 via openssl ≥ 3.2) — see TODO.md |
 | secp256k1 | not planned | not planned | the niche OpenPGP use |
 
 The unit-test strategy: BC's own `BcPublicKeyDataDecryptorFactory`
@@ -97,9 +126,11 @@ implements the exact RFC 6637 math the card performs — the tests use it
 as the fake card, so the app's decrypt pipeline is proven against the
 card's contract without hardware in the loop.
 
-**OpenPGP v6**: the v6 PKESK dispatch is pinned by test; the v6-ECDH
-session-data recovery is still blocked on BC 1.87 (see TODO.md) — the
-AEAD SEIPD-v2 support follows the same BC upgrade.
+**OpenPGP v6**: the v6 PKESK dispatch is pinned by test. The v6-ECDH
+session-data recovery's old BC 1.87 quirk is moot on the pinned 1.88
+(the parse was reworked upstream with proper length checks); the AEAD
+SEIPD-v2 emission is supported by the same BC upgrade — both paths
+retest against a gpg-generated corpus when one is built.
 
 ## Repository layout
 

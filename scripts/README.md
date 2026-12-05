@@ -86,7 +86,30 @@ script's header.
 
 Verifies a git commit's OpenPGP signature offline (the audit trail's
 spot-check): the signed content + the gpgsig header against the
-enrolled public keys.
+enrolled public keys. The algorithm dispatches on the public key's
+SPKI OID: EC P-256 (the legacy screenlock generation), RSA-2048-PSS
+(the v2 StrongBox generation), ML-DSA-87 (the PQ card signer's verify
+path — openssl ≥ 3.2). Its contract test:
+`python3 scripts/test_verify_commit_sig.py` (forges a commit per
+generation with BC, verifies through the script — no hardware).
+
+## The PQ-era scripts
+
+- **`build-bc.sh`** — builds Bouncy Castle (bcprov/bcpg jdk18on) from
+  the PINNED upstream SHA into mavenLocal: the RFC 9980 (PQ OpenPGP)
+  layer is only on bc-git main until 1.88 ships to Maven Central. The
+  patches are tooling-only (documented in the script); the crypto
+  source is upstream's byte-for-byte. The BC watch lives in TODO.md.
+- **`test_pq_envelope_interop.py`** — seals an envelope with the app's
+  exact BC construction to [a gpg recipient + the PQ ML-KEM recipient]
+  and proves gpg 2.4 (no PQ support) decrypts it, skipping the
+  unknown-algorithm PKESK — the "decodable with linux tools" backbone
+  surviving the PQ layer's arrival.
+- **`gen_device_wrap_vectors.py`** (+ `device_wrap_pq_constants.json`)
+  — the paste-protocol cross-implementation vectors (the Android and
+  the extension assert the same fixed numbers; the ML-KEM side's
+  constants come from the vendored @noble/post-quantum, FIPS 203's
+  (pk, m)-determinism being the cross-check).
 
 ## Reference
 

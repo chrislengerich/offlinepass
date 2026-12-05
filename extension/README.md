@@ -3,6 +3,15 @@
 Chrome MV3 companion: scan the phone's looping paste QR, decrypt with a
 paired security key (PIN + touch), auto-fill the entry into the tab.
 
+**The PQ layer (protocol rev 3):** every pairing also generates an
+ML-KEM-768 keypair (the vendored `vendor/mlkem.js` — @noble/post-quantum
+bundled, the provenance + the rebuild recipe in its header). Pastes from
+a current phone carry the HYBRID blob (the CEK under the ML-KEM ‖ ECDH
+combiner) that this extension prefers — the paste's confidentiality
+rests on ML-KEM alone, so a recorded QR survives a P-256 break. The
+rev-2 ECDH blob stays on every target, so an OLD extension keeps
+opening pastes. `docs/extension-protocol.md` is the wire spec.
+
 ## What it does
 
 Click the offlinepass icon in Chrome: with a key paired, the scan window

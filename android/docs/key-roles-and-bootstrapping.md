@@ -10,7 +10,7 @@ Three key materials exist on a device, with different capabilities:
 | Key | Lives in | Can do |
 |---|---|---|
 | **Security key** (the card) | The YubiKey's OpenPGP applet (SIG subkey; DEC via OKK) | SSH auth (YubiKit, direct), OpenPGP decrypt (via OKK), commit signing (YubiKit) |
-| **Screenlock key** | Android Keystore (EC P-256, per-op credential auth) | SSH auth, commit signing (JGit `Signer`), local unlock/seal gate. **Cannot** be an OpenPGP encryption recipient (EC, sign-only) |
+| **Screenlock key** | Android Keystore (the v2 generation: **RSA-2048**, StrongBox-backed when the device declares the feature, PSS/SHA-384, per-op credential auth; the legacy generation = EC P-256, still signing on existing deployments) | commit signing (JGit `Signer`), local unlock/seal gate; the SSH auth rides it for the screenlock mode. **Cannot** be an OpenPGP encryption recipient (sign-only; the enc/dec purposes are born-but-dormant on the v2 key — the recipient wiring is future work). The PQ commit signature = the future ML-DSA-87 TEE option / the card's ML-DSA slot (see TODO.md) |
 | **OpenKeyChain keys** | OKK's keyring (software keys + routing to the card) | OpenPGP encrypt/decrypt (the vault envelope), commit signing (detached) |
 
 The envelope (the vault file, `state/10.gpg`) is **OpenPGP-only**: its
