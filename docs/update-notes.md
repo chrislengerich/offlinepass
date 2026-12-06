@@ -44,6 +44,26 @@ updated; the entries then move under that release's version heading here.
   tooling-only. The gpg story is unchanged and proven: gpg 2.4 (no PQ
   support) still opens PQ-bearing vaults via its own key; gpg 2.5+
   understands the PQ recipient natively.
+- **Migrating the screenlock signer to RSA-2048 (the P-256-signed
+  installs)** — the upgrade itself changes nothing: the existing EC
+  P-256 key keeps signing. The migration = a deliberate two-tap
+  sequence, safe by construction (the new RSA-2048 key is generated and
+  validated FIRST; the legacy key stays in the keystore as the
+  rollback, and nothing is deleted):
+  1. Setup → the Commit-signer section → **"Use the YubiKey (touch to
+     sign)"** — the mode moves to the card; the screenlock key is
+     untouched.
+  2. → **"Re-enable screenlock signing"** — the enroll detects the
+     legacy generation and re-keys: the RSA-2048 key is generated
+     (StrongBox when the device declares it; expect a 5-12 s pause —
+     the secure element is slow), the card re-signs the enrollment
+     cert, and the status names the move ("The signer moved to
+     RSA-2048 — the legacy EC key retained").
+  3. The commits now sign with RSA-2048-PSS —
+     scripts/verify-commit-sig.py verifies them through its RSA branch.
+     The legacy EC key remains in the keystore; the un-enroll stays the
+     only deletion. The YubiKey-less deployments keep EC signing until
+     a dedicated Setup action lands (the same re-key flow).
 
 ### Extension
 
