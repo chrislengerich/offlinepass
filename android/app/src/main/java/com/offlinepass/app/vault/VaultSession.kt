@@ -1017,9 +1017,20 @@ object VaultSession {
         // THE STRONGBOX KEYGEN IS SLOW (measured: the RSA-2048 SE keygen
         // held the generating thread for 5-12 s — keystore2's watchdog
         // logged it overdue) — off the main thread or the enroll ANRs.
+        // THE THREE CASES: the v2 RSA present = the no-op; no key = the
+        // fresh v2 generation; the legacy v1 EC present = THE RE-KEY —
+        // the v2 is generated and becomes active while the v1 EC key
+        // STAYS in the keystore untouched (the rollback; nothing is
+        // deleted — the removal stays the un-enroll's job).
+        var rekeyed = false
         val ensured = runCatching {
             kotlinx.coroutines.withContext(Dispatchers.IO) {
-                com.offlinepass.app.crypto.KeystoreSigner.ensureKey(appContext)
+                if (com.offlinepass.app.crypto.KeystoreSigner.activeAlgorithm() == "RSA") {
+                    com.offlinepass.app.crypto.KeystoreSigner.ensureKey(appContext)
+                } else {
+                    rekeyed = true
+                    com.offlinepass.app.crypto.KeystoreSigner.generateV2(appContext)
+                }
             }
         }.getOrElse { return "Keystore signer unavailable: ${it.message}" }
 
@@ -1086,8 +1097,12 @@ object VaultSession {
         // screen-lock press), seals, and re-stubs the full session; on a
         // locked session it activates at the next unlock. The setter's
         // message carries the outcome — surface it.
+        val rekeyNote = if (rekeyed)
+            " The signer moved to RSA-2048 (the legacy EC key retained in the keystore)."
+        else ""
         return "Screenlock protection enrolled (security-key-signed locally): " +
-            "commits now sign with the screenlock key. " + setScreenlockUnlockEnabled(true)
+            "commits now sign with the screenlock key." + rekeyNote +
+            " " + setScreenlockUnlockEnabled(true)
     }
 
     /** Post-load signing-role resolution: the screenlock stays the local

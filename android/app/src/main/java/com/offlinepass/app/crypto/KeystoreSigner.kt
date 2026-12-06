@@ -98,17 +98,32 @@ object KeystoreSigner {
 
     /**
      * Generates the signing key (idempotent). A v1 EC key keeps the
-     * deployment on the legacy generation (the re-key is an explicit
-     * action — removeKey + enroll); with NO key present the v2 RSA-2048
-     * is generated. Per-operation auth: every signature needs a fresh
-     * screen-lock interaction; enrolling a new biometric invalidates the
-     * key (the fail-closed default).
+     * deployment on the legacy generation until the enroll's RE-KEY path
+     * runs ([generateV2] directly — the v1 key is RETAINED, never
+     * deleted, so a re-key is rollback-able); with NO key present the v2
+     * RSA-2048 is generated. Per-operation auth: every signature needs a
+     * fresh screen-lock interaction; enrolling a new biometric
+     * invalidates the key (the fail-closed default).
      *
      * [appContext] drives the StrongBox feature probe (null = the probe
      * is skipped and the key lands TEE-backed).
      */
     fun ensureKey(appContext: android.content.Context? = null) {
         if (hasKey()) return
+        generateV2(appContext)
+    }
+
+    /**
+     * Generates the v2 RSA-2048 key UNCONDITIONALLY (the re-key path: the
+     * legacy v1 EC key stays in the keystore untouched — the active
+     * alias prefers v2 the moment this returns, and the old key remains
+     * as the rollback). The StrongBox probe + the paddings/digests are
+     * declared at keygen (the purposes are immutable after).
+     *
+     * [appContext] drives the StrongBox feature probe (null = the probe
+     * is skipped and the key lands TEE-backed).
+     */
+    fun generateV2(appContext: android.content.Context? = null) {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
