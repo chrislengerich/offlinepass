@@ -39,13 +39,15 @@ JARS = [
     (Path.home() / ".gradle/caches/modules-2/files-2.1/com.github.mwiede/"
      "jsch/0.2.17/1572f8ac4023895c2232160fddd4bfdd8c8e214d/jsch-0.2.17.jar",
      ["com/jcraft/jsch/"]),
-    (Path.home() / ".gradle/caches/modules-2/files-2.1/org.bouncycastle/"
-     "bcprov-jdk18on/1.87/3cf2bbc1280a743fd3d4d7d556883c13e5d28be5/"
-     "bcprov-jdk18on-1.87.jar",
-     ["org/bouncycastle/crypto/", "org/bouncycastle/openpgp/"]),
-    (Path.home() / ".gradle/caches/modules-2/files-2.1/org.bouncycastle/"
-     "bcpg-jdk18on/1.87/2dcd32242c24b3cd8234461ce28b7cf615abf686/"
-     "bcpg-jdk18on-1.87.jar",
+    # THE LOCAL PQ BUILD: the pinned-source 1.88-SNAPSHOT from mavenLocal
+    # (scripts/build-bc.sh) — the RFC 9980 layer's methods land in the
+    # profile with everything else.
+    (Path.home() / ".m2/repository/org/bouncycastle/"
+     "bcprov-jdk18on/1.88-SNAPSHOT/bcprov-jdk18on-1.88-SNAPSHOT.jar",
+     ["org/bouncycastle/crypto/", "org/bouncycastle/openpgp/",
+      "org/bouncycastle/pqc/jcajce/"]),
+    (Path.home() / ".m2/repository/org/bouncycastle/"
+     "bcpg-jdk18on/1.88-SNAPSHOT/bcpg-jdk18on-1.88-SNAPSHOT.jar",
      ["org/bouncycastle/openpgp/"]),
 ]
 
