@@ -5,9 +5,35 @@ Contributions are welcome! Please follow these steps:
 1. Fork the repository.
 2. Create a new branch (`git checkout -b feature-branch`).
 3. Make your changes.
-4. Commit your changes (`git commit -am 'Add new feature'`).
+4. Commit your changes (see the commit-message convention below).
 5. Push to the branch (`git push origin feature-branch`).
 6. Create a new Pull Request.
+
+## Commit messages
+
+One line, normal capitalization rules — then the substance:
+
+```
+Add a software ML-KEM-768+X25519 recipient to the vault envelope
+
+The harvest-now-decrypt-later defense: a software RFC 9980 composite
+recipient rides keys/encrypt/ beside the card's DEC key. The public half
+is the same armored record shape the card uses; the secret half is
+sealed device-locally and never synced — this layer answers remote
+ciphertext capture, not device theft.
+
+Tested: PqRecipientTest (7 tests) — the keypair shape, the PQ-only
+decrypt, the card+PQ redundancy, the seal round-trip.
+```
+
+- **The subject** = one line, normal capitalization (sentence case, not
+  the ALL-CAPS shout), no trailing period.
+- **The body** = a paragraph or two describing *what changed and why* —
+  the constraint, the trade-off, the measured number if there is one.
+- **Tested:** = how the change was verified — the test names, the
+  script, the manual step. A commit that says how it was tested is the
+  review's fastest path; a commit that can't say is a commit that
+  shouldn't land yet.
 
 ## Repo assumptions
 
