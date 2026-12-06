@@ -25,6 +25,16 @@
   REMAINING: (1) the PQ card's SIGN path — the OpenPGP v6 composite
   signature packet (v4 sigs MUST NOT carry the composite algorithms; a
   v6 sig-packet builder is needed) + the card's PSO:CDS contract for
+  ML-DSA — AND the whole PQ card surface is PARKED for a reason worth
+  keeping: the published card spec (3.4.1) defines NO PQ algorithms —
+  the composite-key DOs and the PSO:CDS/DEC contracts are spec-4.0-draft
+  territory, so coding the card-side contracts now = guessing. The v6
+  signature-packet BUILDER is the one spec-completed piece (RFC 9580)
+  and can land as groundwork when the card work resumes; the DECRYPT
+  seam is already shipped and proven (CompositeCardDecryptTest).
+  (1 continued — the OpenPGP v6 composite
+  signature packet (v4 sigs MUST NOT carry the composite algorithms; a
+  v6 sig-packet builder is needed) + the card's PSO:CDS contract for
   ML-DSA (the exact (context, message) the card must sign for BC's
   verifier to accept — unresolvable without the card spec/hardware);
   (2) the card-side key GENERATION/import for the PQ slots (the draft
