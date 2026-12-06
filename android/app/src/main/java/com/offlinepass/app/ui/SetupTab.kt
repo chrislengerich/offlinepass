@@ -10,6 +10,13 @@ import androidx.compose.ui.unit.dp
 import com.offlinepass.app.vault.VaultSession
 
 /**
+ * THE EXTENSION BOOTSTRAP'S UI: HIDDEN until the full-mode Chrome
+ * extension ships. The section's text strings and the static source
+ * stay in place (the dialog included) — flip this to true then.
+ */
+private const val EXTENSION_BOOTSTRAP_UI = false
+
+/**
  * The persistent Setup tab (user_flows.md): sync/remote config, identities,
  * USB save/restore, autofill enablement, QRFT export entry point.
  * Scrolls — the content exceeds one screen.
@@ -119,18 +126,7 @@ fun SetupTabScreen(
             dismissButton = {
                 TextButton(onClick = { showSlLink = false }) { Text("Cancel") }
             })
-    }    // THE EXTENSION BOOTSTRAP (the full mode's config transfer): the
-    // repo remote + the fine-grained PAT as a vault item (card-sealed,
-    // synced) — the phone sends it to a fresh computer as a paste and
-    // the extension auto-configures from it (the state 1 → full).
-    if (bootstrapLinked) Text(
-        "The extension bootstrap: set (the config item is in the vault — " +
-        "a fresh computer scans it via the paste flow).",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    TextButton(onClick = { showBootstrap = true }) {
-        Text(if (bootstrapLinked) "Update the extension bootstrap" else
-            "Set the extension bootstrap (the repo + the PAT)")
-    }
+    }  // THE EXTENSION BOOTSTRAP: the section renders inside the Column below (the paste-devices area).
     if (showBootstrap) {
         var bRemote by remember { mutableStateOf("") }
         var bPat by remember { mutableStateOf("") }
@@ -571,6 +567,27 @@ fun SetupTabScreen(
             style = MaterialTheme.typography.bodySmall
         )
         HorizontalDivider()
+
+        // THE EXTENSION BOOTSTRAP (the full mode's config transfer): the
+        // repo remote + the fine-grained PAT as a vault item (card-sealed,
+        // synced) — the phone sends it to a fresh computer as a paste and
+        // the extension auto-configures from it (the state 1 → full).
+        // HIDDEN until the full-mode extension ships (EXTENSION_BOOTSTRAP_UI).
+        if (EXTENSION_BOOTSTRAP_UI) {
+        Text("Extension bootstrap", style = MaterialTheme.typography.titleSmall)
+        Text(
+            if (bootstrapLinked)
+                "Set — the config item is in the vault; a fresh computer " +
+                "scans it via the paste flow and auto-configures."
+            else
+                "The repo remote + the fine-grained PAT, stored as a vault " +
+                "item — a fresh computer scans it via the paste flow.",
+            style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { showBootstrap = true }) {
+            Text(if (bootstrapLinked) "Update the bootstrap config" else
+                "Set the bootstrap config")
+        }
+        } // EXTENSION_BOOTSTRAP_UI
 
         android.util.Log.i("SetupTiming", "MID: before Autofill")
         Text("Autofill", style = MaterialTheme.typography.titleSmall)
