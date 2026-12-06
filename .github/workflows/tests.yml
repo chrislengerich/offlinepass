@@ -52,10 +52,22 @@ jobs:
           # NB: the obsolete 'tools' package no longer exists in the
           # repository — requesting it fails sdkmanager with exit 1.
           packages: platform-tools platforms;android-36
-      - name: Android unit tests (255)
+      - name: Build the pinned BouncyCastle (the RFC 9980 layer → mavenLocal)
+        run: python3 scripts/build-bc.sh
+      - name: Android unit tests (the batched suite — one gradle run OOMs
+          the 2 GB daemon on the full set)
         run: |
           cd android
-          ./gradlew testDebugUnitTest -Pslf4jLevel=info --console=plain
+          B1="com.offlinepass.app.crypto.* com.offlinepass.app.vault.DeviceWrapTest com.offlinepass.app.vault.PgpMessageParserTest com.offlinepass.app.vault.RepoRecipientKeysTest com.offlinepass.app.vault.RepoKeyMaterialTest com.offlinepass.app.vault.PasteDeviceStagingTest"
+          B2="com.offlinepass.app.vault.SealedVaultTest com.offlinepass.app.vault.VaultGitClientTest com.offlinepass.app.vault.KeyMaterialRegistryTest com.offlinepass.app.vault.ConvertRemoteTest com.offlinepass.app.vault.GoogleCsvTest"
+          B3="com.offlinepass.app.vault.IdleLockStagedStateSweepTest com.offlinepass.app.vault.JGitSignProbeTest com.offlinepass.app.vault.PinCachingSignerTest com.offlinepass.app.vault.ScreenlockRoleMigrationTest com.offlinepass.app.vault.SignerResolutionMatrixTest"
+          B4="com.offlinepass.app.vault.SimpleLoginRelinkTest com.offlinepass.app.vault.SimpleLoginStubSessionTest com.offlinepass.app.vault.SshIdentityProviderTest com.offlinepass.app.vault.SshSelfTestLogicTest com.offlinepass.app.vault.SubkeyIdParseTest com.offlinepass.app.vault.ToggleOffNoDataLossTest com.offlinepass.app.vault.VaultMergeTest"
+          B5="com.offlinepass.app.autofill.* com.offlinepass.app.simplelogin.*"
+          for batch in "$B1" "$B2" "$B3" "$B4" "$B5"; do
+            args=()
+            for t in $batch; do args+=(--tests "$t"); done
+            ./gradlew testDebugUnitTest -Pslf4jLevel=info --console=plain "${args[@]}"
+          done
       - name: The release build + the baseline-profile guard
         run: |
           cd android
