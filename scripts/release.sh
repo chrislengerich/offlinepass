@@ -90,83 +90,61 @@ cmd_build() {
 ## offlinepass v$VERSION
 
 ### Android (com.offlinepass.app)
-- **Autofill generate chips** — two generate options in the autofill sheet:
-  - **⚡ Generate a strong password** — offered on every password field.
-    Tapping it generates a 16-character password and saves it immediately
-    — no save card, no second prompt. Saving matches on site + username:
-    the same login is updated in place (its note, TOTP, and other fields
-    survive); a different username is saved as a second entry.
-  - **✨ Generate SimpleLogin alias + password** — offered on
-    username/email fields when SimpleLogin is linked. Tapping it creates
-    a real alias on the account's default domain plus a generated
-    password, and saves it immediately. If SimpleLogin is unreachable,
-    only the password fills — never a dead end.
-  - **Filling is one tap**: the chip fills the form immediately — the
-    auth result carries the filled dataset and the platform applies it
-    right away (this requires the auth PendingIntents to be mutable on
-    Android 12+; immutable bindings abort the fill).
-  - No screenlock before generation. When a save does need a screenlock,
-    the prompt shows what is being saved: site, username, URL, and the
-    password length (the password itself stays hidden).
-- **Cleaner autofill sheet when locked** — locked entries show site and
-  username in plain text, and entries unlock by tapping them. The alias
-  chip no longer appears on password fields.
-- **Generated password default** — 16 characters over letters and
-  digits (was 24 with symbols).
-- **TOTP enrollment reworked** — the entry field sits inline next to
-  Enroll TOTP, with a Scan QR option that reads an otpauth:// QR code
-  straight into the field. Enrolled items show the live code with a
-  Re-enroll TOTP action behind a replace warning; the counter updates
-  only after the save confirms.
-- **Save prompt shows the transaction** — the screenlock prompt for an
-  item save names the site, username, URL, and the password length (the
-  password itself stays hidden).
-- **Form parser hardening** — URL-shaped fields (loginUrl, returnUrl) and
-  URL-shaped values are never captured as the username; explicitly marked
-  email/username fields always win over loose id/hint matches.
-- **SimpleLogin linked accounts** — Setup → Linked accounts links the
-  SimpleLogin account by pasting an API key from the dashboard. The key
-  is stored as a regular vault item — card-encrypted and synced like
-  anything else. Relink replaces the key in place; the linked state
-  shows the account email and the alias domains.
-- **SimpleLogin aliases on Add-entry** — the email field is always
-  present; "✨ SimpleLogin alias" creates a real alias on the linked
-  account and writes it into the email field, saved with the entry.
-- **SimpleLogin status on the item page** — for an item whose email is
-  an alias, "Check SimpleLogin status" reveals its enabled/disabled
-  state and arms the enable/disable toggle.
-- **Google Passwords import/export** — Setup → Import gains "From Google
-  CSV" (the Android or Chrome export; quoted fields, the BOM,
-  case-insensitive headers, app rows without a URL all handled). Setup →
-  Export gains "To Google Passwords (CSV)" — the exact four-column CSV
-  Chrome's password import accepts back. The format carries only
-  name / url / username / password; the export flow says so up front.
+- **Post-quantum vault encryption (opt-in)** — Setup gains "Add PQ
+  recipient key (quantum-safe)": a software ML-KEM-768+X25519 key
+  (RFC 9980) joins the card's DEC key as an envelope recipient. From the
+  next save, the vault's confidentiality rests on ML-KEM in addition to
+  the card's RSA — everything sealed after that survives a future
+  elliptic-curve break (the harvest-now-decrypt-later defense). The
+  secret half is sealed on the phone under the AndroidKeyStore's AES key
+  and never synced; the envelope still opens with the card alone, and
+  the PQ layer opens it when the card is elsewhere. Removing the PQ key
+  drops both halves cleanly.
+- **The screenlock signing key is now RSA-2048 on StrongBox** — new
+  screenlock enrollments generate an RSA-2048 key backed by the secure
+  element when the device declares it (the TEE otherwise), signing
+  commits with PSS/SHA-384: the commit history's authorship survives
+  what the NIST P-256 curve does not (the key's public half is public by
+  design — GitHub carries it). The key is born with the encrypt/decrypt
+  capabilities too, ready for a future recipient role. Existing
+  deployments keep their EC P-256 key signing until an explicit
+  re-enroll; both generations verify through
+  scripts/verify-commit-sig.py.
+- **A PQ card's decrypt works** — a security key whose DEC slot carries
+  the ML-KEM composite (RFC 9980; Nitrokey-3-class firmware) decrypts
+  the vault through the same PIN + touch flow: the composite ciphertext
+  goes to the card verbatim and the card does the PQ math internally.
+  Proven against BouncyCastle's reference implementation; the hardware
+  is the gate for the rest.
+- **The crypto library upgrade** — Bouncy Castle now builds from source
+  at a pinned SHA (scripts/build-bc.sh → the local Maven repo): the
+  post-quantum OpenPGP layer (RFC 9980) is not on Maven Central yet, so
+  the supply chain is the script + the SHA — every byte of the crypto
+  library is inspectable, the diff vs upstream is tooling-only. The gpg
+  story is unchanged and proven: gpg 2.4 (no PQ support) still opens
+  PQ-bearing vaults via its own key; gpg 2.5+ understands the PQ
+  recipient natively.
 
-### Extension
-- **Fill without a URL match** — "Fill in tab" no longer refuses when no
-  entry URL matches the captured tab: the first entry fills anyway and
-  the window stays open with a warning banner naming the origin it
-  filled into (Reveal/Copy/TOTP keep working).
+### Chrome extension
+- **Hybrid PQ pastes** — pairing now also generates an ML-KEM-768 key
+  (the vendored vendor/mlkem.js, @noble/post-quantum — deterministic
+  across Chromebooks, no browser-API roulette). Pastes from a current
+  phone wrap their key under the hybrid of ML-KEM and ECDH: a QR
+  recorded off the screen is confidential under ML-KEM alone, so a
+  future P-256 break recovers nothing from it. The touch ceremony is
+  unchanged (one touch unwraps both secrets), the pairing QR grows about
+  7 frames once, and old extensions keep working — every paste still
+  carries the rev-2 blob they read.
 
 ### Repository
-- **Ed25519 + EC card crypto** — commit signing works on Ed25519 (alg
-  22) alongside RSA/ECDSA; the vault decrypt covers ECDH card keys;
-  BouncyCastle 1.79 → 1.87.
-- **CI** — GitHub Actions runs the Linux, extension, and Android test
-  jobs on every push/PR.
-- **Layout & licensing** — the Linux client lives under `linux/`; the
-  GPLv3 LICENSE and CONTRIBUTING.md added; the READMEs split per
-  component.
-
-### Artifacts
-- \`offlinepass-vX.Y.Z-release.apk\` — minified release build, signed with
-  the hardware security key (adb-installable)
-- \`offlinepass-vX.Y.Z-debug.apk\` — debuggable, signed with the debug key
-- \`offlinepass-vX.Y.Z-profileable.apk\` — minified + <profileable>,
-  unsigned (integrity attested by its GPG signature)
-- \`*.asc\` — detached armored GPG signatures over each APK; verify:
-  \`gpg --verify <file>.asc <file>\`
-- \`SHA256SUMS.txt\` — sha256 of every artifact
+- **The cross-tool proofs, scripted** —
+  scripts/test_pq_envelope_interop.py (the gpg-decodes-a-PQ-bearing-vault
+  property), scripts/test_verify_commit_sig.py (all three signer
+  generations' verify branches), and the paste-protocol vectors extended
+  to the hybrid format — the Android, the extension, and the python
+  sides assert the same fixed numbers.
+- The paste protocol spec (docs/extension-protocol.md) is rev 3; the
+  key-type matrix and the threat posture live in the top-level README.
 NOTES
   fi
   checksums

@@ -11,8 +11,8 @@ android {
         applicationId = "com.offlinepass.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.10.9"
+        versionCode = 13
+        versionName = "0.11.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -155,7 +155,21 @@ dependencies {
     // BouncyCastle: the OpenPGP framing for the YubiKit decrypt path
     // (the PublicKeyDataDecryptorFactory-style seam — the card recovers
     // the session key, BC owns the CFB/MDC/literal).
-    implementation("org.bouncycastle:bcprov-jdk18on:1.88-SNAPSHOT")
+    // The bccore exclusion: the SNAPSHOT's bcprov POM declares a runtime
+    // bccore dependency while the bcprov jar itself BUNDLES core's
+    // classes — the pair trips the duplicate-class check on every
+    // assemble; the bundle is complete, the dependency is dropped (the
+    // Central POM carries no such dep).
+    implementation("org.bouncycastle:bcprov-jdk18on:1.88-SNAPSHOT") {
+        exclude(group = "org.bouncycastle", module = "bccore-jdk18on")
+    }
+    // The belt over the suspenders: every configuration drops bccore —
+    // the bcprov 1.88-SNAPSHOT jar bundles core's classes and its POM
+    // still lists the dependency, so any unexcluded edge trips the
+    // duplicate-class check on assemble.
+    configurations.all {
+        exclude(group = "org.bouncycastle", module = "bccore-jdk18on")
+    }
     implementation("com.github.mwiede:jsch:0.2.17")
     // Direct OpenPGP-applet access (the card's AUTH slot) — the SSH auth
     // backend for card-resident keys; OpenKeyChain's remote API returns
