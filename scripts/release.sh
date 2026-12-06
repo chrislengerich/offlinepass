@@ -90,16 +90,15 @@ cmd_build() {
 ## offlinepass v$VERSION
 
 ### Android (com.offlinepass.app)
-- **Post-quantum vault encryption (opt-in)** — Setup gains "Add PQ
-  recipient key (quantum-safe)": a software ML-KEM-768+X25519 key
-  (RFC 9980) joins the card's DEC key as an envelope recipient. From the
-  next save, the vault's confidentiality rests on ML-KEM in addition to
-  the card's RSA — everything sealed after that survives a future
-  elliptic-curve break (the harvest-now-decrypt-later defense). The
-  secret half is sealed on the phone under the AndroidKeyStore's AES key
-  and never synced; the envelope still opens with the card alone, and
-  the PQ layer opens it when the card is elsewhere. Removing the PQ key
-  drops both halves cleanly.
+- **The post-quantum decrypt layer (in code; the enrollment UI withheld
+  for now)** — the vault's decrypt dispatch now supports a software
+  ML-KEM-768+X25519 recipient (RFC 9980) beside the card's DEC key, and
+  the whole hybrid-multi-recipient machinery is tested against
+  gpg-generated fixtures and the cross-tool interop suite. The PQ
+  recipient's intended home is a card's ML-KEM composite DEC slot (the
+  decrypt seam ships today, awaiting the card hardware); the
+  software-key enrollment UI returns with it. Envelopes remain fully
+  gpg-compatible either way.
 - **The screenlock signing key is now RSA-2048 on StrongBox** — new
   screenlock enrollments generate an RSA-2048 key backed by the secure
   element when the device declares it (the TEE otherwise), signing

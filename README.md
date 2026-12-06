@@ -87,7 +87,11 @@ Three independent layers landed, each answering a different face of the
    everything sealed after it was added survives an ECDLP break. gpg
    2.4 (no PQ support) still opens such vaults via its own recipient —
    it skips the unknown-algorithm PKESK; gpg 2.5+ understands it
-   natively (proven by `scripts/test_pq_envelope_interop.py`).
+   natively (proven by `scripts/test_pq_envelope_interop.py`). THE
+   ENROLLMENT IS NOT CURRENTLY OFFERED IN THE UI — the layer's code
+   ships (the decrypt dispatch, the tests), but the intended home for
+   PQ recipients is a card's ML-KEM composite DEC slot, whose decrypt
+   seam also ships; the UI returns when the card hardware does.
 2. **The hybrid pastes** (the QRFT transfers to the Chrome extension) —
    the paste's CEK wraps under a hybrid KEK (the ML-KEM share ‖ the
    ECDH share): a recorded QR is confidential under ML-KEM alone. Old
@@ -119,7 +123,7 @@ algorithm); the card-side decrypt/sign needs per-algorithm support:
 | ECDH Curve25519 (DEC) | — | ✓ | the same flow (the v6-era packets; the card applet 5.7+ / the OpenPGP 3.4 cards) |
 | Ed25519 (SIG/AUT) | ✓ | n/a | supported — the alg-22 sig body (the card PureEdDSAs the raw SHA-256 digest per the card spec's digest-only PSO:CDS; the BC round-trip test pins it) |
 | RSA-2048 (any slot) | supported | supported | the same paths as RSA-4096 (the shorter moduli) |
-| **ML-KEM-768+X25519 (PQ, the vault recipient)** | — | ✓ | **supported** — a SOFTWARE composite recipient (RFC 9980, algorithm 35, v4 key) beside the card's DEC key: the secret half sealed device-locally, the public half rides `keys/encrypt/` like any recipient (`PqRecipient`); the multi-recipient dispatch opens the envelope with the card OR the PQ layer |
+| **ML-KEM-768+X25519 (PQ, the vault recipient)** | — | ✓ | the layer ships (the decrypt dispatch, the enrollment API, the tests) — **the UI enrollment is currently withheld**: a PQ recipient's home is a card's ML-KEM composite DEC slot, whose decrypt seam ships; the enrollment UI returns with the card hardware |
 | **ML-KEM composite (PQ, a PQ card's DEC slot)** | — | ✓ | the decrypt seam: the composite PKESK's field → the card verbatim, the card performs the decapsulation + the ECDH + the RFC 9980 combiner internally (the same on-card shape as the EC slot's RFC 6637 KDF); hardware = the Nitrokey-3-class firmware (proven against BC's reference math, `CompositeCardDecryptTest`) |
 | ML-DSA (PQ, a PQ card's SIG slot) | ✓ | n/a | **remaining** — the OpenPGP v6 composite signature packet (v4 sigs MUST NOT carry the composite algorithms; a v6 sig-packet builder) + the card's PSO:CDS contract for ML-DSA; the verify side is READY (`scripts/verify-commit-sig.py` handles ML-DSA-87 via openssl ≥ 3.2) — see TODO.md |
 | secp256k1 | not planned | not planned | the niche OpenPGP use |
