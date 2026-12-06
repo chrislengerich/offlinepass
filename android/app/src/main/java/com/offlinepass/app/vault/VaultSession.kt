@@ -1029,7 +1029,11 @@ object VaultSession {
                     com.offlinepass.app.crypto.KeystoreSigner.ensureKey(appContext)
                 } else {
                     rekeyed = true
-                    com.offlinepass.app.crypto.KeystoreSigner.generateV2(appContext)
+                    // THE RE-KEY: the debris cleanup + the keygen + the
+                    // exists/shape validation + the flag switch — ALL
+                    // inside; a failure at any point leaves the flag
+                    // unset and the v1 EC key the active signer.
+                    com.offlinepass.app.crypto.KeystoreSigner.rekeyToV2(appContext)
                 }
             }
         }.getOrElse { return "Keystore signer unavailable: ${it.message}" }
@@ -1464,6 +1468,18 @@ object VaultSession {
     fun init(context: Context) {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
+        // THE SIGNER-GENERATION FLAG: the persisted validated-v2 switch —
+        // the keystore object's process-local cache + the persist hook
+        // (the prefs write on every set/clear).
+        com.offlinepass.app.crypto.KeystoreSigner.generationFlag =
+            prefs().getString("screenlockSignerGeneration", null)
+        com.offlinepass.app.crypto.KeystoreSigner.generationFlagPersist = { value ->
+            val edit = prefs().edit()
+            if (value == null) edit.remove("screenlockSignerGeneration")
+            else edit.putString("screenlockSignerGeneration", value)
+            edit.apply()
+            com.offlinepass.app.crypto.KeystoreSigner.generationFlag = value
+        }
         // A local vault file = the vault exists → Locked (unlock screen).
         // No local vault → the setup/import screen (no unlock shown).
         state = if (File(vaultFilePath()).exists()) State.Locked else State.NoConfig

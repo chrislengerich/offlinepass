@@ -1,6 +1,7 @@
 package com.offlinepass.app.crypto
 
 import android.os.Build
+import android.util.Log
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyPairGenerator
@@ -53,11 +54,43 @@ object KeystoreSigner {
     const val ALIAS_V1 = "offlinepass-commit-signer"
     /** The RSA-2048 generation — the keygen target for NEW enrollments. */
     const val ALIAS_V2 = "offlinepass-commit-signer-v2"
-    /** The ACTIVE generation's alias (v2 preferred; v1 = the legacy). */
+    /**
+     * THE GENERATION FLAG (the validated-v2 switch): null = the legacy
+     * first; "v2" = the v2 is the active signer. Set ONLY by
+     * [rekeyToV2] after the generated key's existence-and-shape
+     * validation — the key's mere existence never switches the signer.
+     * The persist hook writes it through to the prefs (the VaultSession
+     * installs it at init); [generationFlag] is the process-local cache.
+     */
+    @Volatile var generationFlag: String? = null
+    @Volatile var generationFlagPersist: (String?) -> Unit = {}
+
+    /** The ACTIVE generation's alias (the flag-driven; the pure rule in
+     *  [activeAliasFor]). */
     val ALIAS: String get() = activeAlias() ?: ALIAS_V2
+
+    /** THE ACTIVE-SELECTION RULE (pure — the tested core):
+     *  - the flag "v2" + the v2 present → the v2 (the validated switch);
+     *  - the flag "v2" + the v2 MISSING → the v1 fallback (a dead v2
+     *    never locks the user out while the legacy key exists);
+     *  - the flag ABSENT → the legacy first: the v2's mere existence
+     *    (the mid-re-key, the failed validation) NEVER activates it —
+     *    the switch = the flag, set only after the validation;
+     *  - the fresh-install window (the v2 only, the flag not yet set) →
+     *    the v2 (the only key). */
+    internal fun activeAliasFor(flag: String?, v1Present: Boolean, v2Present: Boolean): String? = when {
+        flag == GEN_V2 && v2Present -> ALIAS_V2
+        flag == GEN_V2 -> if (v1Present) ALIAS_V1 else if (v2Present) ALIAS_V2 else null
+        v1Present -> ALIAS_V1
+        v2Present -> ALIAS_V2
+        else -> null
+    }
     const val PUB_FILE_NAME = "keystore-signer.pub"
 
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private const val TAG = "KeystoreSigner"
+
+    private const val GEN_V2 = "v2"
 
     /** The ACTIVE key's JCA algorithm ("RSA" or "EC"), null = no key. */
     fun activeAlgorithm(): String? {
@@ -66,14 +99,13 @@ object KeystoreSigner {
         return runCatching { ks.getCertificate(alias).publicKey.algorithm }.getOrNull()
     }
 
-    /** The active alias: v2 (RSA) when present, else v1 (the legacy EC). */
+    /** The active alias = the flag-driven selection over the keystore's
+     *  reality ([activeAliasFor]). */
     private fun activeAlias(ks: KeyStore? = null): String? {
         val store = ks ?: KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        return when {
-            store.containsAlias(ALIAS_V2) -> ALIAS_V2
-            store.containsAlias(ALIAS_V1) -> ALIAS_V1
-            else -> null
-        }
+        val v1 = runCatching { store.containsAlias(ALIAS_V1) }.getOrDefault(false)
+        val v2 = runCatching { store.containsAlias(ALIAS_V2) }.getOrDefault(false)
+        return activeAliasFor(generationFlag, v1, v2)
     }
 
     fun hasKey(): Boolean = runCatching {
@@ -89,6 +121,8 @@ object KeystoreSigner {
      *  generations go: a v1 re-key to v2 must not leave the EC key
      *  behind, and the reverse order keeps the removal complete too. */
     fun removeKey() {
+        generationFlag = null
+        generationFlagPersist(null)
         runCatching {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (ks.containsAlias(ALIAS_V1)) ks.deleteEntry(ALIAS_V1)
@@ -114,11 +148,46 @@ object KeystoreSigner {
     }
 
     /**
-     * Generates the v2 RSA-2048 key UNCONDITIONALLY (the re-key path: the
-     * legacy v1 EC key stays in the keystore untouched — the active
-     * alias prefers v2 the moment this returns, and the old key remains
-     * as the rollback). The StrongBox probe + the paddings/digests are
-     * declared at keygen (the purposes are immutable after).
+     * THE RE-KEY: the failed-v2 debris cleanup, the keygen, the
+     * existence-and-shape validation, and — only after all of that — the
+     * flag switch. The legacy v1 EC key stays in the keystore untouched
+     * (the rollback); a failure at ANY point leaves the flag unset, so
+     * the v1 remains the active signer and the next attempt re-runs
+     * cleanly (the debris cleanup makes the retry possible).
+     *
+     * [appContext] drives the StrongBox feature probe (null = the probe
+     * is skipped and the key lands TEE-backed).
+     */
+    fun rekeyToV2(appContext: android.content.Context? = null) {
+        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        // The failed attempt's debris: a v2 alias from an earlier
+        // validation failure would make the keygen throw
+        // (already-exists) and brick every retry.
+        if (runCatching { ks.containsAlias(ALIAS_V2) }.getOrDefault(false)) {
+            ks.deleteEntry(ALIAS_V2)
+        }
+        generateV2(appContext)
+        // THE VALIDATION (no-auth checks — the exists + the shape; the
+        // sign-usability self-heals at prepare, see the fallback there):
+        val cert = ks.getCertificate(ALIAS_V2)
+            ?: throw IllegalStateException("the v2 key's certificate is missing after the keygen")
+        val pub = cert.publicKey as? java.security.interfaces.RSAPublicKey
+            ?: throw IllegalStateException("the v2 key is not RSA (${cert.publicKey.algorithm})")
+        val bits = pub.modulus.bitLength()
+        if (bits != 2048) {
+            throw IllegalStateException("the v2 key's modulus is not 2048 ($bits)")
+        }
+        // THE SWITCH = LAST: the v1 was the active signer throughout.
+        generationFlag = GEN_V2
+        generationFlagPersist(GEN_V2)
+    }
+
+    /**
+     * Generates the v2 RSA-2048 key UNCONDITIONALLY (the raw keygen —
+     * the re-key wraps it with the cleanup/validation/flag; the fresh
+     * enroll calls this via [ensureKey]). The StrongBox probe + the
+     * paddings/digests are declared at keygen (the purposes are
+     * immutable after).
      *
      * [appContext] drives the StrongBox feature probe (null = the probe
      * is skipped and the key lands TEE-backed).
@@ -251,8 +320,52 @@ object KeystoreSigner {
      *  mismatched scheme dies with INCOMPATIBLE_PADDING_MODE), the
      *  legacy v1 EC signs `SHA256withECDSA`. */
     fun prepare(bytes: ByteArray): Signature {
+        // THE RUNTIME SELF-HEALING: a v2 key that dies at use (the
+        // biometric re-enroll's invalidation, an unusable keygen product)
+        // would lock every commit sign forever while the legacy key sits
+        // healthy in the keystore. The v2's prepare failure → the flag
+        // cleared (persisted) → the legacy key signs. The flag stays
+        // cleared until a successful re-key re-sets it.
+        val alias = ALIAS
+        try {
+            return prepareOn(alias, bytes)
+        } catch (e: Exception) {
+            val v1Alive = runCatching {
+                KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                    .containsAlias(ALIAS_V1)
+            }.getOrDefault(false)
+            if (alias == ALIAS_V2 && generationFlag == GEN_V2 && v1Alive &&
+                isKeyDead(e)
+            ) {
+                generationFlag = null
+                generationFlagPersist(null)
+                Log.w(TAG, "the v2 signer failed at use (${e.javaClass.simpleName}) — " +
+                    "the flag cleared, the legacy EC key signs")
+                return prepareOn(ALIAS_V1, bytes)
+            }
+            throw e
+        }
+    }
+
+    /** The key's DEATH signals (the invalidation, the unrecoverable) —
+     *  the fallback's trigger; the auth/user-cancel errors are NOT key
+     *  deaths and must not flip the signer. */
+    private fun isKeyDead(e: Exception): Boolean {
+        var c: Throwable? = e
+        while (c != null) {
+            if (c is android.security.keystore.UserNotAuthenticatedException ||
+                c is android.security.keystore.KeyPermanentlyInvalidatedException ||
+                c is java.security.UnrecoverableKeyException ||
+                c is java.security.KeyStoreException
+            ) return true
+            c = c.cause
+        }
+        return false
+    }
+
+    private fun prepareOn(alias: String, bytes: ByteArray): Signature {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val entry = ks.getEntry(ALIAS, null) as KeyStore.PrivateKeyEntry
+        val entry = ks.getEntry(alias, null) as KeyStore.PrivateKeyEntry
         val scheme = if (entry.privateKey.algorithm == "RSA") "SHA384withRSA/PSS"
         else "SHA256withECDSA"
         return Signature.getInstance(scheme).apply {
