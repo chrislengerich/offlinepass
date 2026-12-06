@@ -1014,8 +1014,13 @@ object VaultSession {
      *  prompt opens the seal key's 60s window, then the seal runs
      *  in-window. Returns the user-facing status. */
     suspend fun enrollScreenlockSigning(activity: android.app.Activity?): String {
+        // THE STRONGBOX KEYGEN IS SLOW (measured: the RSA-2048 SE keygen
+        // held the generating thread for 5-12 s — keystore2's watchdog
+        // logged it overdue) — off the main thread or the enroll ANRs.
         val ensured = runCatching {
-            com.offlinepass.app.crypto.KeystoreSigner.ensureKey(appContext)
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                com.offlinepass.app.crypto.KeystoreSigner.ensureKey(appContext)
+            }
         }.getOrElse { return "Keystore signer unavailable: ${it.message}" }
 
         // 1. The screenlock's public material (the OpenSSH line — the
