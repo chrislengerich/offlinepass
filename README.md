@@ -12,7 +12,10 @@ one OpenPGP-encrypted vault file in a git repo, with three clients. Data is encr
   autofill, email aliases and autogeneration, share vaults to friends and other devices offline. See **[`android/README.md`](android/README.md)**
 - **Chrome extension** — receives an encrypted single-entry paste from
   the phone's QR and auto-fills it into the browser tab, gated by a
-  security-key PIN + touch. **[`extension/README.md`](extension/README.md)**
+  security-key PIN + touch. **Status: paste mode = alpha** (in use);
+  **full mode (the in-browser vault: the sealed store, the sync, the
+  multi-entry fill) = pre-alpha** (in active development, not for daily
+  data). **[`extension/README.md`](extension/README.md)**
 - **Release tooling** — the build/sign/verify/publish pipeline, the
   baseline-profile generator, and the protocol vector generators.
   **[`scripts/README.md`](scripts/README.md)**

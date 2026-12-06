@@ -3,6 +3,11 @@
 Chrome MV3 companion: scan the phone's looping paste QR, decrypt with a
 paired security key (PIN + touch), auto-fill the entry into the tab.
 
+**Status: the PASTE mode = alpha** (the daily-driver flow — the pair,
+the scan, the fill). **The FULL mode = pre-alpha** (the in-browser
+vault: the sealed store, the sync, the multi-entry fill — in active
+development behind the mode toggle; not for daily data yet).
+
 **The PQ layer (protocol rev 3):** every pairing also generates an
 ML-KEM-768 keypair (the vendored `vendor/mlkem.js` — @noble/post-quantum
 bundled, the provenance + the rebuild recipe in its header). Pastes from
