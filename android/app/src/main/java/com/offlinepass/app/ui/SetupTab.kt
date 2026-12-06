@@ -377,20 +377,12 @@ fun SetupTabScreen(
             modifier = Modifier.fillMaxWidth()) {
             Text("Add the attached card as a recipient")
         }
-        // THE PQ LAYER: the software ML-KEM-768+X25519 recipient (RFC 9980)
-        // — the harvest-now-decrypt-later defense. The secret half never
-        // leaves this phone (sealed under the AndroidKeyStore); the public
-        // half rides keys/encrypt/ like any recipient. Not a hardware gate
-        // — the card stays the gate; this opens the envelope when the card
-        // is away, and the history that survives a crypto break.
-        if (!pqRecipientEnrolled) {
-            Button(onClick = onAddPqRecipient, enabled = busy == null,
-                modifier = Modifier.fillMaxWidth()) {
-                Text("Add PQ recipient key (quantum-safe)")
-            }
-            Text("A software ML-KEM key, sealed on this phone — the vault opens with the card OR this key.",
-                style = MaterialTheme.typography.bodySmall)
-        }
+        // THE PQ LAYER: the button is OFF for now — the PQ recipient's
+        // home is a CARD (the ML-KEM composite DEC slot; the decrypt seam
+        // ships and awaits the hardware), not a software key. The
+        // software layer's logic stays (the dispatch, the tests, the
+        // removal flow for any existing enrollment); an enrolled (PQ)
+        // row still displays and removes cleanly.
         TextButton(onClick = onAddRecipient, enabled = busy == null,
             modifier = Modifier.fillMaxWidth()) {
             Text("Add recipient (pick in OpenKeyChain)")

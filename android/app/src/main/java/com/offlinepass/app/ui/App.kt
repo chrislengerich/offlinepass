@@ -229,7 +229,8 @@ private fun RecipientsEditor(
     onPickRecipients: (() -> Unit)? = null,
     onRemoveRecipient: (Long) -> Unit,
     onAddPqRecipient: () -> Unit = {},
-    pqRecipientEnrolled: Boolean = false
+    pqRecipientEnrolled: Boolean = false,
+    showPqOption: Boolean = false
 ) {
     Text("Recipients", style = MaterialTheme.typography.titleSmall)
     if (recipientIds.isEmpty()) {
@@ -259,7 +260,9 @@ private fun RecipientsEditor(
     // keys/encrypt/ like any recipient. Not a hardware gate — the card
     // stays the gate; this is the layer that still opens the envelope
     // when the card is away, and the history that survives a crypto break.
-    if (!pqRecipientEnrolled) {
+    // THE INIT FLOWS DON'T OFFER IT: a fresh setup's recipient = the
+    // security key's; the PQ recipient = a deliberate Setup-tab action.
+    if (showPqOption && !pqRecipientEnrolled) {
         Button(onClick = onAddPqRecipient, enabled = true, modifier = Modifier.fillMaxWidth()) {
             Text("Add PQ recipient key (quantum-safe)")
         }
