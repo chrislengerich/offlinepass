@@ -357,7 +357,7 @@ function renderList(query = "") {
     vaultList.append(none);
   }
   const n = manifest.length;
-  vaultHead.textContent = (q ? `Matches (${rows.length})` :
+  vaultHead.textContent = (query.trim() ? `Matches (${rows.length})` :
     (pageHost ? `The vault for ${pageHost}` : "The vault")) +
     ` — ${n} entries:`;
 }

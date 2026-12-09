@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 5,
+  assert.ok(minor > 1 || patch >= 6,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -294,4 +294,21 @@ test("the park's restore walks REVERSED and never throws across parents", () => 
   assert.ok(listener && listener[1].includes("try { parkShared"),
     "the mode switch's cleanup survives a park failure (the views close, " +
     "the secrets die — the switch must always complete)");
+});
+
+test("renderList carries no stray identifier (the renamed-parameter class)", () => {
+  // THE MEASURED TWICE: the commit-2 rewrite dropped `const q` but left
+  // TWO bare references — the empty-state line (caught, pinned) and the
+  // HEAD line (masked behind the null-manifest crash until that fix
+  // landed, then it threw on EVERY render). The whole function's body
+  // is pinned identifier-clean now.
+  const full = ext("popupfull.js");
+  const fn = full.match(/function renderList\(query = ""\) \{([\s\S]*?)\n\}/);
+  assert.ok(fn, "renderList exists");
+  const strays = [...fn[1].matchAll(/(^|[^a-zA-Z0-9_.'"\-])q([^a-zA-Z0-9_']|$)/g)];
+  assert.deepEqual(strays.map((m) => m.index), [],
+    "the bare 'q' reference(s) at offsets " + strays.map((m) => m.index) +
+    " — the parameter is 'query'");
+  assert.ok(fn[1].includes("query.trim() ? `Matches"),
+    "the head line keys off the query like the empty state does");
 });
