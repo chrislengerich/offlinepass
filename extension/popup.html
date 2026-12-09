@@ -66,7 +66,24 @@
       placeholder="Search the vault (name, username, URL)…"
       style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:7px 8px;font-size:0.85rem;background:#1d2027;color:#eee;border:1px solid #3a3f4a;border-radius:6px;" />
     <div id="vaultlist"></div>
+    <button id="btn_addentry" style="margin-top:8px;">Add entry</button>
   </div>
+  <!-- THE ADD ENTRY (the Android's AddEntryScreen): the URL, the email
+       (+ the SimpleLogin alias button when the SL item is linked), the
+       username, the generated password (regen, show/hide), the notes.
+       The save rides the same site+identity upsert the ⚡ row uses. -->
+  <section id="addentry" class="hidden view">
+    <div class="frow">
+      <button id="btn_add_back" class="secondary short">← Back</button>
+      <strong style="flex:1;font-size:0.9rem;">Add entry</strong>
+    </div>
+    <label>URL<input id="a_url" placeholder="https://…"></label>
+    <label>Email<div class="frow"><input id="a_email"><button id="btn_sl_alias" class="secondary short hidden">✨ SimpleLogin alias</button></div></label>
+    <label>Username<input id="a_user"></label>
+    <label>Password<div class="frow"><input id="a_pass"><button id="btn_a_show" class="secondary short">Hide</button><button id="btn_a_regen" class="secondary short">Regen</button></div></label>
+    <label>Notes<textarea id="a_note" rows="3"></textarea></label>
+    <div class="frow"><button id="btn_add_save" style="flex:1;margin:0;">Save</button></div>
+  </section>
   <!-- THE DETAIL (the Android's EntryDetailScreen): the editable fields,
        the per-field copy, the show/hide, the live TOTP, the save, the
        delete, the fill-from-the-field (the secret's already revealed —

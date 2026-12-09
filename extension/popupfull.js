@@ -771,6 +771,119 @@ dEls.d_totp.addEventListener("input", () => {
   if (dEls.d_totp.value.trim()) startDetTotp(); else stopDetTotp();
 });
 
+// -- THE ADD ENTRY (the Android's AddEntryScreen) ---------------------------
+// The password starts GENERATED and VISIBLE (the Android's defaults);
+// the save rides the site+identity upsert — a same-site same-identity
+// entry UPDATES (the changed password on the same login = the update),
+// matching the ⚡ row's rule.
+
+const addSec = document.getElementById("addentry");
+const aEls = {};
+for (const id of ["a_url", "a_email", "a_user", "a_pass", "a_note"])
+  aEls[id] = document.getElementById(id);
+let addShowPw = true;
+
+function addPwVisible(on) {
+  addShowPw = on;
+  aEls.a_pass.type = on ? "text" : "password";
+  document.getElementById("btn_a_show").textContent = on ? "Hide" : "Show";
+}
+
+function openAdd() {
+  aEls.a_url.value = pageHost ? "https://" + pageHost : "";
+  aEls.a_email.value = "";
+  aEls.a_user.value = "";
+  aEls.a_pass.value = genPassword();
+  aEls.a_note.value = "";
+  addPwVisible(true);
+  // THE SL BUTTON: the linked check = the manifest's metadata scan —
+  // no touch (the same rule the ✨ alias row uses).
+  const linked = (session?.manifest || []).some((m) =>
+    (m.urls || []).some((u) => u.includes("simplelogin.io")));
+  document.getElementById("btn_sl_alias").classList.toggle("hidden", !linked);
+  addSec.classList.remove("hidden");
+}
+
+function closeAdd() {
+  // THE SECRET'S CLEARING: the generated (or typed) password dies here.
+  aEls.a_pass.value = "";
+  addPwVisible(true);
+  addSec.classList.add("hidden");
+  renderList(document.getElementById("vaultsearch").value);
+}
+
+async function saveAdd() {
+  try {
+    const url = aEls.a_url.value.trim();
+    if (!url) { log("the URL is required"); return; }
+    const host = window.LpMatch.hostOf(url) || url;
+    const { upsertItem } = await import("./vault.js");
+    const newItem = {
+      data: {
+        metadata: { itemUuid: "", name: host, note: aEls.a_note.value },
+        content: {
+          itemUsername: aEls.a_user.value,
+          itemEmail: aEls.a_email.value.trim(),
+          password: aEls.a_pass.value,
+          urls: [url], modifyTime: 0, totpUri: "",
+        },
+      },
+    };
+    let existing = null;
+    const { out } = await vaultWrite((env) => {
+      existing = findUpsertTarget(env, newItem);
+      if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
+      upsertItem(env, newItem);
+    });
+    log((existing ? "Updated" : "Saved") +
+      (out.pushed ? " + pushed ✓" : " ✓ (the local commit)"));
+    closeAdd();
+  } catch (e) {
+    log("the save failed: " + (e && e.message || e));
+  }
+}
+
+/** THE REAL SIMPLELOGIN ALIAS (the Android's AddEntry's shape): the
+ *  URL's host names the alias; the SL item's key = one touch; the
+ *  created alias lands in the EMAIL field (the delivery target — the
+ *  Android's measured miss, respected here). */
+async function createAddAlias() {
+  const btn = document.getElementById("btn_sl_alias");
+  try {
+    const url = aEls.a_url.value.trim();
+    if (!url) throw new Error("the URL first — the alias names the site's domain");
+    const host = window.LpMatch.hostOf(url);
+    const slEntry = (session?.manifest || []).find((m) =>
+      (m.urls || []).some((u) => u.includes("simplelogin.io")));
+    if (!slEntry) throw new Error("SimpleLogin is not linked");
+    btn.textContent = "Creating…";
+    log("Decrypting the SimpleLogin key (a touch)…");
+    const card = await ensureCard();
+    session.setCard(card);
+    const slSec = await session.secretFor(slEntry.uuid);
+    const apiKey = slSec?.password;
+    if (!apiKey) throw new Error("the SimpleLogin key is blank");
+    const { createSlChain } = await import("./lib/slchain.js");
+    const alias = await createSlChain().createAlias(apiKey, host);
+    aEls.a_email.value = alias;
+    log(`The alias created: ${alias} — it rides the email field`);
+  } catch (e) {
+    log("the alias failed: " + (e && e.message || e));
+  } finally {
+    btn.textContent = "✨ SimpleLogin alias";
+    await releaseConnector();
+  }
+}
+
+document.getElementById("btn_addentry").addEventListener("click", openAdd);
+document.getElementById("btn_add_back").addEventListener("click", closeAdd);
+document.getElementById("btn_add_save").addEventListener("click", saveAdd);
+document.getElementById("btn_a_show").addEventListener("click",
+  () => addPwVisible(!addShowPw));
+document.getElementById("btn_a_regen").addEventListener("click",
+  () => { aEls.a_pass.value = genPassword(); addPwVisible(true); });
+document.getElementById("btn_sl_alias").addEventListener("click", createAddAlias);
+
 // -- the wiring ------------------------------------------------------------
 
 const syncBtn = document.createElement("button");
