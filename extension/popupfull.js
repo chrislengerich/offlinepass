@@ -18,7 +18,8 @@ import { loadStore, saveStore, sealStore, sealPat,
   unsealManifest, unsealSecret, unsealPat,
   manifestFromEnv, STORE_KEY } from "./lib/sealstore.js";
 import { createSession } from "./lib/sealsession.js";
-import { findUpsertTarget, applyEdits, newLoginItem } from "./vault.js";
+import { findUpsertTarget, applyEdits, newLoginItem,
+  findSimpleLoginEntry } from "./vault.js";
 
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
 // verification (the card remembers it per plug-session) — the prompt =
@@ -802,11 +803,19 @@ function openAdd() {
   aEls.a_pass.value = window.LpListUI.genPassword();
   aEls.a_note.value = "";
   addPwVisible(true);
-  // THE SL BUTTON: the linked check = the manifest's metadata scan —
-  // no touch (the same rule the ✨ alias row uses).
-  const linked = (session?.manifest || []).some((m) =>
-    (m.urls || []).some((u) => u.includes("simplelogin.io")));
-  document.getElementById("btn_sl_alias").classList.toggle("hidden", !linked);
+  // THE SL LINK (the Android's ONE predicate over the manifest): the
+  // linked check = the metadata scan — no touch (the same rule the ✨
+  // alias row used). NOT LINKED = the honest reason in the log: the
+  // item must carry the app.simplelogin.io URL (the phone's link flow
+  // writes it; the older/manual items may lack it — edit the item's
+  // URL on the phone and sync).
+  const slEntry = findSimpleLoginEntry(session?.manifest);
+  document.getElementById("btn_sl_alias").classList.toggle("hidden", !slEntry);
+  if (!slEntry) {
+    log("SimpleLogin: not linked — no vault item carries the " +
+      "app.simplelogin.io URL (the phone's link flow writes it; edit " +
+      "the SL item's URL on the phone and sync to link here).");
+  }
   showView("addentry");
 }
 
@@ -855,9 +864,9 @@ async function createAddAlias() {
     const url = aEls.a_url.value.trim();
     if (!url) throw new Error("the URL first — the alias names the site's domain");
     const host = window.LpMatch.hostOf(url);
-    const slEntry = (session?.manifest || []).find((m) =>
-      (m.urls || []).some((u) => u.includes("simplelogin.io")));
-    if (!slEntry) throw new Error("SimpleLogin is not linked");
+    const slEntry = findSimpleLoginEntry(session?.manifest);
+    if (!slEntry) throw new Error("SimpleLogin is not linked — no vault " +
+      "item carries the app.simplelogin.io URL");
     btn.textContent = "Creating…";
     log("Decrypting the SimpleLogin key (a touch)…");
     const card = await ensureCard();

@@ -288,3 +288,34 @@ test("newLoginItem: the Proton shape, the blank uuid (upsertItem assigns)", () =
   upsertItem(env, it);
   assert.ok(it.data.metadata.itemUuid, "the upsert assigned the uuid");
 });
+
+// -- THE SL LINK MARKER (the Android's ONE predicate, ported) ---------
+
+import { isSimpleLoginUrl, findSimpleLoginEntry } from "../vault.js";
+
+test("isSimpleLoginUrl: the parsed host == app.simplelogin.io (www-stripped), the exact rule", () => {
+  assert.ok(isSimpleLoginUrl("https://app.simplelogin.io"),
+    "the phone's link flow writes exactly this");
+  assert.ok(isSimpleLoginUrl("https://app.simplelogin.io/dashboard/api_key"),
+    "the deeper paths on the host match");
+  assert.ok(isSimpleLoginUrl("  https://app.simplelogin.io  "), "the trim");
+  assert.ok(isSimpleLoginUrl("https://www.app.simplelogin.io"), "the www-strip");
+  assert.ok(!isSimpleLoginUrl("https://simplelogin.io"),
+    "the bare registrable domain is NOT the host (the exact rule)");
+  assert.ok(!isSimpleLoginUrl("app.simplelogin.io"),
+    "the schemeless declines (the java.net.URI's host-null parity)");
+  assert.ok(!isSimpleLoginUrl("https://app.simplelogin.io.evil.test"),
+    "the suffix trick");
+  assert.ok(!isSimpleLoginUrl(""), "the blank");
+});
+
+test("findSimpleLoginEntry: the manifest's metas scan, null when unlinked", () => {
+  const manifest = [
+    { uuid: "u-1", name: "GitHub", urls: ["https://github.com"] },
+    { uuid: "u-sl", name: "SimpleLogin", urls: ["https://app.simplelogin.io"] },
+  ];
+  assert.equal(findSimpleLoginEntry(manifest).uuid, "u-sl");
+  assert.equal(findSimpleLoginEntry([{ uuid: "u-1", urls: [] }]), null);
+  assert.equal(findSimpleLoginEntry([]), null);
+  assert.equal(findSimpleLoginEntry(undefined), null);
+});

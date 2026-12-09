@@ -93,6 +93,27 @@ export function findUpsertTarget(env, newItem, hostOf) {
   }) || null;
 }
 
+/** THE SL LINK MARKER (the Android's ONE predicate, ported —
+ *  VaultSession.isSimpleLoginUrl): the URL's PARSED host (www-stripped)
+ *  == app.simplelogin.io — the exact host, not a substring (the
+ *  substring matched more and hid the honest no). The schemeless urls
+ *  decline the same way the Android's java.net.URI declines them (the
+ *  host parses null → false). */
+export function isSimpleLoginUrl(url) {
+  try {
+    return new URL(String(url || "").trim()).hostname
+      .replace(/^www\./, "") === "app.simplelogin.io";
+  } catch (e) { return false; }
+}
+
+/** THE SL LINK ITEM over the manifest's metas (the extension's shape —
+ *  the Android's simpleLoginItem runs the same predicate over the
+ *  items): the linked state's carrier. */
+export function findSimpleLoginEntry(manifest) {
+  return (manifest || []).find((m) =>
+    (m.urls || []).some((u) => isSimpleLoginUrl(u))) || null;
+}
+
 /** THE DETAIL SAVE'S FIELD MAP (extracted from the popup): the edits
  *  land on the RAW item — the name falls back to the item's OWN (a
  *  blanked field is not a rename), the urls/totpUri arrive already
