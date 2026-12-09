@@ -175,6 +175,12 @@ the card's LED; the status line narrates each one.
       a touch for the alias; the PAT for the push)
 - [ ] The sub-nav Vault | Setup rides the full mode only; the list is
       the landing view
+- [ ] The list's action row = the Add entry button ONLY; the Export…/
+      Import… live in Setup → The vault's data (the same pickers open,
+      the back returns to the list)
+- [ ] The crypto self-test's button SAYS what it is, and the Setup's
+      hint line explains the vectors (no card needed; a failure = the
+      extension and the phone disagree on the wire format)
 - [ ] Setup: the repo's url line; the PAT's state line (sealed vs the
       legacy token); the Sync now → the fresh list lands (a touch for
       the manifest) and the PAT's line repaints

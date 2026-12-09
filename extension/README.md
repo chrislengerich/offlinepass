@@ -127,9 +127,16 @@ the main view; the Setup carries the administrative surface:
     it seals at the next sync), **Sync now** (fetch + merge + push +
     re-seal — the vault's writes push through the PAT), **Re-run the
     guided setup**.
-  - *The card & the diagnostics*: the self-test, the release-card
-    toggle and the logs — the paste mode's bottom rows PARK here while
-    the full mode is active (the same nodes, one wiring).
+  - *The card & the diagnostics*: the crypto self-test (the fixed
+    wire-format vectors — the extension vs the phone's protocol
+    contract: the HKDF/ECDH/AES-GCM chain, the QRFT chunking, the PQ
+    layer; no card needed), the release-card toggle and the logs —
+    the paste mode's bottom rows PARK here while the full mode is
+    active (the same nodes, one wiring).
+  - *The vault's data*: the **Export…** (the QRFT picker for the
+    phone) and the **Import…** (the Proton/Google CSV or the phone's
+    QRFT) — the administrative moves, reached from here; the views
+    are the list-adjacent ones (the back returns to the vault list).
   - *The danger zone*: **Forget the sealed store on this device** —
     the confirm names what dies (the sealed cache, the repo config,
     the sealed PAT); the vault stays in the repo and the guided setup
