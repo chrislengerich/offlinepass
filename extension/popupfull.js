@@ -15,7 +15,8 @@
  * storage token into the sealed PAT.
  */
 import { loadStore, saveStore, sealStore, sealPat,
-  unsealManifest, unsealSecret, unsealPat, splitItem } from "./lib/sealstore.js";
+  unsealManifest, unsealSecret, unsealPat, splitItem,
+  STORE_KEY } from "./lib/sealstore.js";
 import { createSession } from "./lib/sealsession.js";
 
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
@@ -418,7 +419,11 @@ async function syncNow() {
     store = sealed;
     session = null; // the fresh store = the fresh session
     log(`synced (rev ${out.rev}) — touch to open the sheet`);
+    // THE LANDING: the sync leaves the Setup tab — the vault list is
+    // the main view, and the fresh manifest needs its touch.
+    showView(null);
     await openSheet();
+    paintSetup(); // the PAT's state may have changed (the legacy's migration)
     await releaseConnector();
   } catch (e) {
     await releaseConnector();
@@ -546,6 +551,7 @@ const viewSecs = {
   qrscan: document.getElementById("qrscan"),
   exppick: document.getElementById("exppick"),
   importsec: document.getElementById("importsec"),
+  setup: document.getElementById("setup"),
 };
 let scanReturnTo = null;
 
@@ -553,14 +559,49 @@ function showView(id) {
   for (const [k, sec] of Object.entries(viewSecs))
     sec.classList.toggle("hidden", k !== id);
   vaultSec.classList.toggle("hidden", id != null);
+  // THE TABS' PAINT: the Setup tab carries the highlight only while the
+  // setup view is open; every other view (and the list) = the Vault tab.
+  const setup = id === "setup";
+  document.getElementById("btn_tab_vault").classList.toggle("on", !setup);
+  document.getElementById("btn_tab_setup").classList.toggle("on", setup);
   if (id == null) renderList(document.getElementById("vaultsearch").value);
+}
+
+// THE SHARED ROWS' PARKING: the card's settings and the diagnostics
+// (the self-test, the release toggle + the logs, the docs link) live at
+// the body's bottom for the paste mode and PARK into the Setup tab
+// while the full mode is active — the SAME nodes move (the single
+// wiring), the original slots remembered for the restore.
+const PARKED = ["btn_test", "releaserow", "lnk_docs"];
+const parkedAt = new Map();
+
+function parkShared(intoSetup) {
+  if (intoSetup && !parkedAt.size) {
+    const host = document.getElementById("setup_shared");
+    for (const id of PARKED) {
+      const el = document.getElementById(id);
+      parkedAt.set(el, el.nextSibling);
+      host.appendChild(el);
+    }
+  } else if (!intoSetup && parkedAt.size) {
+    for (const [el, sib] of parkedAt) {
+      if (el.parentNode === document.getElementById("setup_shared"))
+        el.parentNode.insertBefore(el, sib);
+    }
+    parkedAt.clear();
+  }
 }
 
 /** THE MODE SWITCH'S CLEANUP: the paste mode's arrival closes every
  *  full-mode view — the editor's plaintext dies with them (the
- *  detail's revealed secrets, the add's generated password). popup.js
- *  fires the event on the toggle; the seam stays one-directional. */
-window.addEventListener("lp-mode-change", () => {
+ *  detail's revealed secrets, the add's generated password) — and the
+ *  shared rows unpark. The FULL mode's arrival parks them and touches
+ *  NOTHING else (the mode's owner just showed the list — hiding it
+ *  here was the boot-in-full-mode bug, the measured). popup.js fires
+ *  the event with the mode; the seam stays one-directional. */
+window.addEventListener("lp-mode-change", (e) => {
+  if (e.detail?.mode === "full") { parkShared(true); return; }
+  parkShared(false);
   stopDetTotp();
   dEls.d_pass.value = "";
   dEls.d_note.value = "";
@@ -568,7 +609,7 @@ window.addEventListener("lp-mode-change", () => {
   setPassVisible(false);
   aEls.a_pass.value = "";
   for (const sec of Object.values(viewSecs)) sec.classList.add("hidden");
-  vaultSec.classList.add("hidden"); // the mode's owner re-shows it
+  vaultSec.classList.add("hidden"); // the paste mode's owner keeps it hidden
 });
 
 // -- THE DETAIL VIEW (the Android's EntryDetailScreen) ----------------------
@@ -1162,13 +1203,57 @@ document.getElementById("btn_imp_abort").addEventListener("click", () => {
   document.getElementById("imp_summary").classList.add("hidden");
 });
 
-// -- the wiring ------------------------------------------------------------
+// -- THE SETUP TAB (the full mode's administrative surface) -----------------
 
-const syncBtn = document.createElement("button");
-syncBtn.className = "secondary";
-syncBtn.textContent = "Sync the vault (fetch + seal)";
-syncBtn.onclick = syncNow;
-document.getElementById("vault").prepend(syncBtn);
+function openSetup() {
+  paintSetup();
+  showView("setup");
+}
+
+/** THE STATE LINES: the repo's url (the git remote — not a secret) and
+ *  the PAT's state (sealed = one touch at the sync; legacy = the
+ *  storage token that seals at the next sync; none = the setup). */
+async function paintSetup() {
+  const { url, token } = await chrome.storage.local.get(["url", "token"]);
+  document.getElementById("s_remote").textContent = url
+    ? "The repo: " + url
+    : "No repo configured — the guided setup first.";
+  document.getElementById("s_pat").textContent = store?.pat
+    ? "The PAT: sealed — one touch unwraps it at the sync."
+    : (token
+      ? "The PAT: the legacy token rides in storage — it seals at the next sync."
+      : "No PAT — the guided setup first.");
+}
+
+/** THE DANGER ZONE: the local state's forget — the sealed store, the
+ *  repo config, the sealed PAT (the store's shape carries it) leave
+ *  THIS DEVICE; the vault stays in the repo. The next guided setup
+ *  re-clones and re-seals. The confirm names all of it. */
+async function forgetStore() {
+  if (!window.confirm("Forget the sealed store on this device?\n\n" +
+      "The local sealed cache, the repo config and the PAT die here. " +
+      "The vault itself stays in the repo — the guided setup re-seals " +
+      "on the next run.")) return;
+  await chrome.storage.local.remove([STORE_KEY, "url", "token"]);
+  store = null;
+  session = null;
+  log("the store forgotten — the guided setup rebuilds it");
+  showView(null);
+  await gateOrRun();
+}
+
+document.getElementById("btn_tab_vault").addEventListener("click", () => showView(null));
+document.getElementById("btn_tab_setup").addEventListener("click", openSetup);
+document.getElementById("btn_setup_back").addEventListener("click", () => showView(null));
+document.getElementById("btn_sync_now").addEventListener("click", syncNow);
+document.getElementById("btn_rerun_setup").addEventListener("click", () => {
+  const q = tabId != null ? "?tab=" + tabId : "";
+  chrome.windows.create({ url: "onboard.html" + q, type: "normal",
+    width: 560, height: 800, focused: true });
+});
+document.getElementById("btn_forget_store").addEventListener("click", forgetStore);
+
+// -- the wiring ------------------------------------------------------------
 
 // THE ADD ENTRY'S SAVE & FILL: the ⚡ row's one-step signup flow, folded
 // into the full form — the generated password fills the open tab right

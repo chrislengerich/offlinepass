@@ -99,3 +99,19 @@ test("the ⚡/✨ rows are gone — their flow folded into the Add Entry form", 
     assert.ok(htmlIds.has(id), "the add form needs #" + id);
   }
 });
+
+test("the Setup tab exists: the sub-nav, the sync's surface, the danger zone", () => {
+  for (const id of ["fulltabs", "btn_tab_vault", "btn_tab_setup", "setup",
+    "btn_setup_back", "s_remote", "s_pat", "btn_sync_now", "btn_rerun_setup",
+    "setup_shared", "btn_forget_store"]) {
+    assert.ok(htmlIds.has(id), "the setup surface needs #" + id);
+  }
+  const tag = html.match(/id="setup"([^>]*)/);
+  assert.ok(tag[1].includes("hidden"), "the setup view starts hidden");
+  const tabs = html.match(/id="fulltabs"([^>]*)/);
+  assert.ok(tabs[1].includes("hidden"), "the sub-nav rides the full mode only");
+  const full = ext("popupfull.js");
+  assert.ok(!full.includes("Sync the vault (fetch + seal)"),
+    "the dynamic sync button left the list — the Setup's static one replaces it");
+  assert.ok(full.includes("parkShared"), "the shared rows park into the Setup");
+});

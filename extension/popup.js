@@ -24,6 +24,9 @@ const fixedTabId = urlTab != null ? parseInt(urlTab, 10) : null;
 function applyMode() {
   document.getElementById("mode_paste").classList.toggle("on", mode === "paste");
   document.getElementById("mode_full").classList.toggle("on", mode === "full");
+  // THE FULL MODE'S SUB-NAV: the Vault | Setup tabs ride the full mode
+  // only (the paste mode's surface has no administration).
+  document.getElementById("fulltabs").classList.toggle("hidden", mode !== "full");
   const vault = document.getElementById("vault");
   const scan = document.getElementById("btn_scan");
   const pairbtns = document.getElementById("pairbtns");
@@ -48,9 +51,10 @@ function applyMode() {
     });
   }
   // THE SEAM'S SIGNAL: the full-mode module closes its views on the
-  // switch (the editor's plaintext dies with them) — one-directional,
-  // the event only.
-  window.dispatchEvent(new Event("lp-mode-change"));
+  // switch (the editor's plaintext dies with them) and parks/unparks
+  // the shared card rows (the Setup tab hosts them in the full mode) —
+  // one-directional, the event carries the mode.
+  window.dispatchEvent(new CustomEvent("lp-mode-change", { detail: { mode } }));
 }
 
 document.getElementById("mode_paste").addEventListener("click", async () => {

@@ -44,6 +44,10 @@
     .exrow { display: flex; gap: 8px; align-items: center; padding: 4px 0;
       border-bottom: 1px solid #262a33; font-size: 0.8rem; cursor: pointer; }
     .exrow input { width: auto; margin: 0; }
+    /* THE FULL MODE'S SUB-NAV: the Vault | Setup tabs — the list is the
+       main view, the Setup carries the administrative surface. */
+    #fulltabs { display: flex; gap: 4px; margin-bottom: 10px; }
+    .hint { font-size: 0.72rem; color: #8b93a3; margin-bottom: 8px; }
     /* THE RELEASE TOGGLE: the card's CCID interface's arbitration with
        the Linux container's pcscd — the default = on. */
     #releaserow { display: flex; align-items: center; gap: 6px;
@@ -59,6 +63,10 @@
   </div>
   <div id="dev" class="dev none pasteonly">No security key paired yet.</div>
   <div id="devlist" class="pasteonly"></div>
+  <div id="fulltabs" class="hidden">
+    <button id="btn_tab_vault" class="modebtn on" title="The vault list — the main view.">Vault</button>
+    <button id="btn_tab_setup" class="modebtn" title="The sync's config, the card's settings, the diagnostics, the danger zone.">Setup</button>
+  </div>
   <div id="vault" class="hidden">
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
       <div id="vault_head" class="sechead" style="flex:1;margin:0;">The vault:</div>
@@ -158,6 +166,27 @@
         <button id="btn_imp_abort" class="secondary short" style="padding:8px 10px;">Cancel</button>
       </div>
     </div>
+  </section>
+  <!-- THE SETUP TAB (the full mode's administrative surface): the sync's
+       config + the actions, the card's settings and the diagnostics (the
+       shared rows PARK here while the full mode is active — the paste
+       mode keeps them at the bottom), and the danger zone (the local
+       sealed cache's forget — the repo keeps the vault). -->
+  <section id="setup" class="hidden view">
+    <div class="frow">
+      <button id="btn_setup_back" class="secondary short">← Back to the vault</button>
+      <strong style="flex:1;font-size:0.9rem;">Setup</strong>
+    </div>
+    <div class="sechead">The sync</div>
+    <div id="s_remote" class="hint"></div>
+    <div id="s_pat" class="hint"></div>
+    <button id="btn_sync_now" class="secondary">Sync now (fetch + merge + push + re-seal)</button>
+    <button id="btn_rerun_setup" class="secondary">Re-run the guided setup</button>
+    <div class="sechead">The card &amp; the diagnostics</div>
+    <div id="setup_shared"></div>
+    <div class="sechead" style="color:#ffd75e;">The danger zone</div>
+    <button id="btn_forget_store" class="secondary" style="border:1px solid #b34040;">Forget the sealed store on this device</button>
+    <div class="hint">The local sealed cache + the repo config + the sealed PAT die here. The vault stays in the repo — the guided setup re-seals on the next run.</div>
   </section>
   <!-- THE DETAIL (the Android's EntryDetailScreen): the editable fields,
        the per-field copy, the show/hide, the live TOTP, the save, the
