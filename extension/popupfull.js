@@ -561,12 +561,14 @@ async function vaultWrite(mutate) {
     const fsp = new window.LightningFS("offlinepass-fs");
     const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
     const pat = store.pat ? await unsealPat(store, card, log) : null;
-    const token = pat || (await chrome.storage.local.get("token")).token;
+    const legacy = pat ? null
+      : ((await chrome.storage.local.get("token")).token || null);
     const out = await persistEnvelope({ env: next, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url, token, onLog: log });
+      httpUrl: (await chrome.storage.local.get("url")).url,
+      token: pat || legacy, onLog: log });
     const sealed = await sealStore(next, recipients);
     if (store.pat) Object.assign(sealed, { pat: store.pat });
-    else if (pat) Object.assign(sealed, await sealPat(pat, recipients));
+    else if (legacy) Object.assign(sealed, await sealPat(legacy, recipients));
     await saveStore(sealed);
     store = sealed;
     refreshManifest(next);
@@ -1148,8 +1150,7 @@ async function importCommit() {
       };
       return unionMerge(env, incoming);
     });
-    log(`the import committed (rev ${out.rev}) — ` +
-      `${items.length} entries, ${label}` +
+    log(`the import committed — ${items.length} entries, ${label}` +
       (out.pushed ? " + pushed ✓" : " (the local commit — the sync merges)"));
     closeImport();
   } catch (e) {
