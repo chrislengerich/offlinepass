@@ -390,7 +390,7 @@ test("THE CONNECTOR'S ENVELOPE (the user's design: the default DISABLED)", () =>
   // The enable ONLY around the card requests; the disable UNCONDITIONAL
   // (even on the callback's throw); the exit's release = the safety net.
   const transport = readFileSync(path.join(here, "../card/transport.js"), "utf8");
-  const env = transport.match(/export async function withConnector\(fn, log = \(\) => \{\}\) \{([\s\S]*?)\n\}/);
+  const env = transport.match(/export async function withConnector\(fn, log = \(\) => \{\}, opener = openTransport\) \{([\s\S]*?)\n\}/);
   assert.ok(env, "withConnector exists in the transport layer");
   assert.ok(env[1].includes("connectorEnabled()"),
     "the enable only when actually disabled");
@@ -399,8 +399,8 @@ test("THE CONNECTOR'S ENVELOPE (the user's design: the default DISABLED)", () =>
   const finallyIdx = env[1].indexOf("finally");
   assert.ok(finallyIdx > -1 && env[1].indexOf("setConnectorEnabled(false)", finallyIdx) > -1,
     "the disable rides the finally — unconditional");
-  assert.ok(env[1].includes("await fn(await openTransport(log))"),
-    "the callback receives the opened transport");
+  assert.ok(env[1].includes("await fn(await opener(log))"),
+    "the callback receives the opened transport (the injected opener)");
   // The popup's flows ride the envelope; the per-flow releases are GONE.
   const full = ext("popupfull.js");
   assert.ok(full.includes("async function withCard(fn)"),

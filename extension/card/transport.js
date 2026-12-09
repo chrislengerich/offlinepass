@@ -84,8 +84,10 @@ export async function openTransport(log = () => {}) {
  *  (the release's consistency was the measured gap). The CARD's state
  *  (the PW1's verify) lives on the card hardware and survives the
  *  app's restarts — the PIN asks once per card-power-session, never
- *  per envelope (the lazy verify in decrypt.js). */
-export async function withConnector(fn, log = () => {}) {
+ *  per envelope (the lazy verify in decrypt.js). THE OPENER'S SEAM:
+ *  the third parameter injects the transport opener — the tests drive
+ *  the lifecycle without the real routes (the SEAM IS THE POINT). */
+export async function withConnector(fn, log = () => {}, opener = openTransport) {
   const { setConnectorEnabled, connectorEnabled } =
     await import("./transport-connector.js");
   try {
@@ -99,7 +101,7 @@ export async function withConnector(fn, log = () => {}) {
         await new Promise((r) => setTimeout(r, 400));
       }
     }
-    return await fn(await openTransport(log));
+    return await fn(await opener(log));
   } finally {
     await setConnectorEnabled(false);
   }
