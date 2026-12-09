@@ -30,6 +30,17 @@
     .modebtn.on { background: #2c62d1; color: #fff; }
     .sechead { font-size: 0.8rem; color: #9fc2ff; margin-bottom: 6px; }
     .hidden { display: none; }
+    /* THE FULL MODE'S VIEWS: the detail's form fields, the flex rows,
+       the TOTP's live code — the Android's EntryDetailScreen shape. */
+    .frow { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .frow input, .frow textarea { flex: 1; min-width: 0; margin: 0; }
+    .frow button.short { width: auto; margin: 0; padding: 5px 8px; font-size: 0.7rem; flex-shrink: 0; }
+    .view label { display: block; font-size: 0.75rem; color: #9fc2ff; margin-bottom: 7px; }
+    .view input, .view textarea { display: block; width: 100%; box-sizing: border-box;
+      margin: 3px 0 0; padding: 7px 8px; font-size: 0.85rem; background: #1d2027;
+      color: #eee; border: 1px solid #3a3f4a; border-radius: 6px; }
+    .totp { font-family: monospace; font-size: 1.2rem; color: #7fd7ff;
+      letter-spacing: 2px; margin-top: 4px; min-height: 1.2em; }
     /* THE RELEASE TOGGLE: the card's CCID interface's arbitration with
        the Linux container's pcscd — the default = on. */
     #releaserow { display: flex; align-items: center; gap: 6px;
@@ -56,6 +67,31 @@
       style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:7px 8px;font-size:0.85rem;background:#1d2027;color:#eee;border:1px solid #3a3f4a;border-radius:6px;" />
     <div id="vaultlist"></div>
   </div>
+  <!-- THE DETAIL (the Android's EntryDetailScreen): the editable fields,
+       the per-field copy, the show/hide, the live TOTP, the save, the
+       delete, the fill-from-the-field (the secret's already revealed —
+       no second touch). -->
+  <section id="detail" class="hidden view">
+    <div class="frow">
+      <button id="btn_det_back" class="secondary short">← Back</button>
+      <strong id="det_title" style="flex:1;font-size:0.9rem;"></strong>
+      <button id="btn_det_fill" class="short" style="background:#2c62d1;color:#fff;">Fill</button>
+    </div>
+    <label>Name<input id="d_name"></label>
+    <label>Username<div class="frow"><input id="d_user"><button id="d_copy_user" class="secondary short">Copy</button></div></label>
+    <label>Email<div class="frow"><input id="d_email"><button id="d_copy_email" class="secondary short">Copy</button></div></label>
+    <label>URLs<input id="d_urls" placeholder="comma-separated"></label>
+    <label>Password<div class="frow"><input id="d_pass" type="password"><button id="btn_pass_show" class="secondary short">Show</button><button id="d_copy_pass" class="secondary short">Copy</button></div></label>
+    <label>TOTP URI<div class="frow"><input id="d_totp" placeholder="otpauth://… (the paste or the scan fills it)"></div>
+      <div id="d_totp_code" class="totp"></div>
+    </label>
+    <label>Notes<textarea id="d_note" rows="3"></textarea></label>
+    <div class="frow">
+      <button id="btn_det_save" style="flex:1;margin:0;">Save changes</button>
+      <button id="btn_det_regen" class="secondary short" style="padding:8px 10px;font-size:0.8rem;">Regen</button>
+      <button id="btn_det_del" class="secondary short" style="padding:8px 10px;font-size:0.8rem;">Delete</button>
+    </div>
+  </section>
   <button id="btn_scan" class="pasteonly">Scan a paste (auto-fill)</button>
   <div id="pairbtns" class="hidden pasteonly">
     <button id="btn_restore" class="secondary">Scan the phone's pairing QR (an existing setup)</button>
@@ -77,6 +113,8 @@
   <script src="lib/isogit.umd.min.js"></script>
   <script src="lib/isogit-http.umd.js"></script>
   <script src="vendor/pako.min.js"></script>
+  <script src="vendor/mlkem.js"></script>
+  <script src="lib/wrap.js"></script>
   <script src="popup.js"></script>
   <script type="module" src="popupfull.js"></script>
 </body>

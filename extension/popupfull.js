@@ -15,7 +15,7 @@
  * storage token into the sealed PAT.
  */
 import { loadStore, saveStore, sealStore, sealPat,
-  unsealManifest, unsealSecret, unsealPat } from "./lib/sealstore.js";
+  unsealManifest, unsealSecret, unsealPat, splitItem } from "./lib/sealstore.js";
 import { createSession } from "./lib/sealsession.js";
 
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
@@ -321,7 +321,7 @@ function renderList(query = "") {
     editBtn.style.cssText = "width:34px;margin:0;padding:6px 0;";
     editBtn.title = "Details";
     editBtn.textContent = "✎";
-    editBtn.onclick = () => updatePassword(entry);
+    editBtn.onclick = () => openDetail(entry);
     rowWrap.append(row, editBtn);
     vaultList.append(rowWrap);
   }
@@ -452,22 +452,16 @@ function genPassword() {
   return Array.from(buf, (v) => alphabet[v % alphabet.length]).join("");
 }
 
-/** THE ⚡ GENERATE + SAVE + FILL: the vault decrypt (a push) → the
- *  site+identity upsert → the re-encrypt/commit/push (the PAT unwrap =
- *  a push) → the store re-seal (no pushes — the public-key encrypts) →
- *  the fill (the generated password is in memory — no decrypt needed). */
+/** THE ⚡ GENERATE + SAVE + FILL: the vault write (the vaultWrite's
+ *  shared shape: the decrypt → the site+identity upsert → the
+ *  re-encrypt/commit/push → the re-seal) → the fill (the generated
+ *  password is in memory — no decrypt needed). */
 async function generateAndSave() {
   try {
     if (!pageHost) throw new Error("no site context — open from a site's tab");
     const username = genUser.value.trim();
     const password = genPassword();
-    const card = await ensureCard();
-    log("Decrypting the vault (a touch)…");
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
+    const { upsertItem } = await import("./vault.js");
     const newItem = {
       data: {
         metadata: { itemUuid: "", name: pageHost, note: "" },
@@ -477,37 +471,11 @@ async function generateAndSave() {
         },
       },
     };
-    const existing = findUpsertTarget(env, newItem);
-    if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
-    const { upsertItem } = await import("./vault.js");
-    upsertItem(env, newItem);
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-    const pat = await (async () => {
-      const p = store.pat ? await unsealPat(store, card, log) : null;
-      if (p) return p;
-      const { token } = await chrome.storage.local.get("token");
-      return token;
-    })();
-    if (!pat) throw new Error("no PAT for the push — the setup first");
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url, token: pat, onLog: log });
-    // THE RE-SEAL (no pushes — the public-key encrypts) + the session's
-    // manifest patch (the new entry joins the cache without a touch —
-    // the metadata is in memory, no re-decrypt).
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
-    await saveStore(sealed);
-    store = sealed;
-    session.addManifestEntry({
-      uuid: newItem.data.metadata.itemUuid,
-      name: newItem.data.metadata.name,
-      username: newItem.data.content.itemUsername,
-      email: newItem.data.content.itemEmail,
-      urls: newItem.data.content.urls,
-      modifyTime: newItem.data.content.modifyTime,
+    let existing = null;
+    const { out } = await vaultWrite((env) => {
+      existing = findUpsertTarget(env, newItem);
+      if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
+      upsertItem(env, newItem);
     });
     log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓ (the local commit — the sync merges)") +
       " — filling…");
@@ -517,17 +485,14 @@ async function generateAndSave() {
     genUser.value = "";
   } catch (e) {
     log("the generate failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
   }
 }
 
 /** THE ✨ GENERATE-ALIAS + SAVE + FILL: the SL item's key (the per-item
  *  decrypt — a push) → the chain (the options → the default domain →
- *  the create) → the vault decrypt (a push) → the upsert (the alias =
- *  the username AND the email) → the re-encrypt/commit/push (the PAT =
- *  a push) → the re-seal → the fill (the generated password in
- *  memory). The SL-limit failure = the honest toast, no save. */
+ *  the create) → the vault write (the vaultWrite's shared shape) →
+ *  the fill (the generated password in memory). The SL-limit failure =
+ *  the honest toast, no save. */
 async function generateAliasAndSave() {
   try {
     if (!pageHost) throw new Error("no site context — open from a site's tab");
@@ -545,13 +510,7 @@ async function generateAliasAndSave() {
     const alias = await createSlChain().createAlias(apiKey, pageHost);
     log(`The alias created: ${alias} — saving…`);
     const password = genPassword();
-    const card = await ensureCard();
-    log("Decrypting the vault (a touch)…");
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
+    const { upsertItem } = await import("./vault.js");
     const newItem = {
       data: {
         metadata: { itemUuid: "", name: pageHost, note: "" },
@@ -561,34 +520,11 @@ async function generateAliasAndSave() {
         },
       },
     };
-    const existing = findUpsertTarget(env, newItem);
-    if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
-    const { upsertItem } = await import("./vault.js");
-    upsertItem(env, newItem);
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-    const pat = await (async () => {
-      const p = store.pat ? await unsealPat(store, card, log) : null;
-      if (p) return p;
-      const { token } = await chrome.storage.local.get("token");
-      return token;
-    })();
-    if (!pat) throw new Error("no PAT for the push — the setup first");
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url, token: pat, onLog: log });
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
-    await saveStore(sealed);
-    store = sealed;
-    session.addManifestEntry({
-      uuid: newItem.data.metadata.itemUuid,
-      name: newItem.data.metadata.name,
-      username: newItem.data.content.itemUsername,
-      email: newItem.data.content.itemEmail,
-      urls: newItem.data.content.urls,
-      modifyTime: newItem.data.content.modifyTime,
+    let existing = null;
+    const { out } = await vaultWrite((env) => {
+      existing = findUpsertTarget(env, newItem);
+      if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
+      upsertItem(env, newItem);
     });
     log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓") +
       " — filling…");
@@ -597,19 +533,19 @@ async function generateAliasAndSave() {
     aliasUser.value = "";
   } catch (e) {
     log("the alias failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
   }
 }
 
 
-/** THE UPDATE PASSWORD: the vault decrypt (a push) → the entry's
- *  password replaced (the modifyTime = now, the LWW) → the
- *  re-encrypt/commit/push (the PAT = a push) → the re-seal (the
- *  manifest's stamp updated, no extra touch). */
-async function updatePassword(entry) {
-  const np = window.prompt("The new password for '" + entry.name + "':");
-  if (np == null || !np) return;
+/** THE VAULT WRITE (the one shape every mutation shares): the card →
+ *  the repo file's decrypt (a push) → the caller's mutate (it may
+ *  return a REPLACEMENT env — the union-merge's shape) → the
+ *  re-encrypt/commit/push (the PAT unwrap = a push; the legacy
+ *  storage token rides when no PAT is sealed) → the re-seal (no
+ *  pushes — the public-key encrypts) → the store saved, the session's
+ *  manifest patched in place (no extra touch), the connector
+ *  released. Returns { env, out }. */
+async function vaultWrite(mutate) {
   try {
     const card = await ensureCard();
     log("Decrypting the vault (a touch)…");
@@ -618,72 +554,222 @@ async function updatePassword(entry) {
     const { decryptWithCard } = await import("./card/decrypt.js");
     const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
-    const target = (env.vaults.local.items || []).find((x) =>
-      x.data.metadata.itemUuid === entry.uuid);
-    if (!target) throw new Error("the entry not found in the vault");
-    target.data.content.password = np;
-    target.data.content.modifyTime = Math.floor(Date.now() / 1000);
+    const next = (await mutate(env)) || env;
     log("Re-encrypting + committing…");
     const { persistEnvelope, recipientKeys } = await import("./git.js");
     const fsp = new window.LightningFS("offlinepass-fs");
     const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
     const pat = store.pat ? await unsealPat(store, card, log) : null;
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url,
-      token: pat || (await chrome.storage.local.get("token")).token, onLog: log });
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
+    const token = pat || (await chrome.storage.local.get("token")).token;
+    const out = await persistEnvelope({ env: next, recipients,
+      httpUrl: (await chrome.storage.local.get("url")).url, token, onLog: log });
+    const sealed = await sealStore(next, recipients);
+    if (store.pat) Object.assign(sealed, { pat: store.pat });
+    else if (pat) Object.assign(sealed, await sealPat(pat, recipients));
     await saveStore(sealed);
     store = sealed;
-    session = null; // the fresh store = the fresh session (the next open re-derives)
-    log((out.pushed ? "Updated + pushed ✓" : "Updated ✓ (the local commit)") +
-      " — reopen the sheet for the fresh state.");
-  } catch (e) {
-    log("the update failed: " + (e && e.message || e));
+    refreshManifest(next);
+    return { env: next, out };
   } finally {
     await releaseConnector();
   }
 }
 
-/** THE DELETE ENTRY: the vault decrypt (a push) → the item removed +
- *  the tombstone recorded (the sync merge's delete semantics) → the
- *  re-encrypt/commit/push → the re-seal (the manifest's entry dropped). */
+/** THE MANIFEST'S PATCH (the write's tail): the session's cached
+ *  manifest rebuilt from the fresh env's metadata — the adds, the
+ *  edits, the deletes land in the list with zero card ops (the
+ *  metadata is in memory; the secrets re-sealed under the same
+ *  recipients). */
+function refreshManifest(env) {
+  if (!session || !session.manifest) return;
+  const deleted = env.deletedItemUuids || [];
+  const metas = (env.vaults?.local?.items || [])
+    .filter((it) => !deleted.includes(it.data?.metadata?.itemUuid))
+    .map((it) => splitItem(it).meta);
+  session.manifest.length = 0;
+  session.manifest.push(...metas);
+}
+
+/** THE DELETE ENTRY (the detail's Delete; the vaultWrite carries the
+ *  touches): the item removed + the tombstone recorded (the sync
+ *  merge's delete semantics). */
 async function deleteEntry(entry) {
   if (!window.confirm("Delete '" + entry.name + "' permanently?")) return;
   try {
-    const card = await ensureCard();
-    log("Decrypting the vault (a touch)…");
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
-    env.vaults.local.items = (env.vaults.local.items || []).filter((x) =>
-      x.data.metadata.itemUuid !== entry.uuid);
-    env.deletedItemUuids = env.deletedItemUuids || [];
-    env.deletedItemUuids.push(entry.uuid);
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-    const pat = store.pat ? await unsealPat(store, card, log) : null;
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url,
-      token: pat || (await chrome.storage.local.get("token")).token, onLog: log });
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
-    await saveStore(sealed);
-    store = sealed;
-    session = null;
-    log((out.pushed ? "Deleted + pushed ✓" : "Deleted ✓ (the local commit)") +
-      " — reopen the sheet for the fresh state.");
-    await openSheet();
+    const { out } = await vaultWrite((env) => {
+      env.vaults.local.items = (env.vaults.local.items || []).filter((x) =>
+        x.data.metadata.itemUuid !== entry.uuid);
+      env.deletedItemUuids = env.deletedItemUuids || [];
+      env.deletedItemUuids.push(entry.uuid);
+    });
+    log((out.pushed ? "Deleted + pushed ✓" : "Deleted ✓ (the local commit)"));
+    closeDetail();
   } catch (e) {
     log("the delete failed: " + (e && e.message || e));
+  }
+}
+
+// -- THE DETAIL VIEW (the Android's EntryDetailScreen) ----------------------
+// The PUBLIC half (the manifest meta) fills the fields instantly; the
+// SECRET half (the password, the note, the TOTP URI) arrives with ONE
+// touch via the session's per-item unwrap. The view holds the secrets
+// in the DOM while open (the editor's nature — the Android's detail
+// does the same); closing clears them. The save rides the vaultWrite.
+
+const detailSec = document.getElementById("detail");
+const dEls = {};
+for (const id of ["det_title", "d_name", "d_user", "d_email", "d_urls",
+    "d_pass", "d_note", "d_totp", "d_totp_code"])
+  dEls[id] = document.getElementById(id);
+
+let detEntry = null;      // the manifest meta being edited
+let detTotpTimer = null;
+let detShowPw = false;
+
+function setPassVisible(on) {
+  detShowPw = on;
+  dEls.d_pass.type = on ? "text" : "password";
+  document.getElementById("btn_pass_show").textContent = on ? "Hide" : "Show";
+}
+
+function stopDetTotp() {
+  if (detTotpTimer) { clearInterval(detTotpTimer); detTotpTimer = null; }
+  dEls.d_totp_code.textContent = "";
+}
+
+/** THE LIVE CODE (the LpWrap's RFC 6238 — the scan window's same
+ *  helper): the 1s tick, the countdown beside the code. */
+function startDetTotp() {
+  stopDetTotp();
+  const uri = dEls.d_totp.value.trim();
+  if (!uri) return;
+  const tick = async () => {
+    let r = null;
+    try { r = await window.LpWrap.totp(uri); } catch (e) { r = null; }
+    dEls.d_totp_code.textContent = r
+      ? r.code + " · " + r.secondsLeft + "s"
+      : (uri.startsWith("otpauth://") ? "(the non-SHA1 params — copy the URI)" : "");
+  };
+  tick();
+  detTotpTimer = setInterval(tick, 1000);
+}
+
+function closeDetail() {
+  stopDetTotp();
+  // THE SECRET'S CLEARING: the editor's plaintext dies with the view.
+  dEls.d_pass.value = "";
+  dEls.d_note.value = "";
+  dEls.d_totp.value = "";
+  setPassVisible(false);
+  detailSec.classList.add("hidden");
+  detEntry = null;
+  renderList(document.getElementById("vaultsearch").value);
+}
+
+async function openDetail(entry) {
+  detEntry = entry;
+  dEls.det_title.textContent = entry.name || "(untitled)";
+  dEls.d_name.value = entry.name || "";
+  dEls.d_user.value = entry.username || "";
+  dEls.d_email.value = entry.email || "";
+  dEls.d_urls.value = (entry.urls || []).join(", ");
+  dEls.d_pass.value = "";
+  dEls.d_note.value = "";
+  dEls.d_totp.value = "";
+  setPassVisible(false);
+  detailSec.classList.remove("hidden");
+  // THE SECRET HALF: one touch — the Android's gated key.
+  try {
+    const card = await ensureCard();
+    session.setCard(card);
+    log("Touch the security key (the entry's secrets)…");
+    const sec = await session.secretFor(entry.uuid);
+    if (!sec) throw new Error("the entry's secret missing in the store");
+    dEls.d_pass.value = sec.password || "";
+    dEls.d_note.value = sec.note || "";
+    dEls.d_totp.value = sec.totpUri || "";
+    startDetTotp();
+    log("the secrets revealed — they clear when the view closes");
+  } catch (e) {
+    log("the reveal failed: " + (e && e.message || e));
   } finally {
     await releaseConnector();
   }
 }
+
+/** THE SAVE: the edits applied to the raw item (the metadata AND the
+ *  secret halves), the modifyTime = now (the LWW), the vaultWrite's
+ *  commit+push+re-seal. */
+async function saveDetail() {
+  if (!detEntry) return;
+  try {
+    const edits = {
+      name: dEls.d_name.value.trim(),
+      username: dEls.d_user.value,
+      email: dEls.d_email.value,
+      urls: dEls.d_urls.value.split(",").map((u) => u.trim()).filter(Boolean),
+      password: dEls.d_pass.value,
+      note: dEls.d_note.value,
+      totpUri: dEls.d_totp.value.trim(),
+    };
+    const { out } = await vaultWrite((env) => {
+      const target = (env.vaults.local.items || []).find((x) =>
+        x.data.metadata.itemUuid === detEntry.uuid);
+      if (!target) throw new Error("the entry not found in the vault");
+      target.data.metadata.name = edits.name || detEntry.name;
+      target.data.content.itemUsername = edits.username;
+      target.data.content.itemEmail = edits.email;
+      target.data.content.urls = edits.urls;
+      target.data.content.password = edits.password;
+      target.data.metadata.note = edits.note;
+      target.data.content.totpUri = edits.totpUri;
+      target.data.content.modifyTime = Math.floor(Date.now() / 1000);
+    });
+    log((out.pushed ? "Saved + pushed ✓" : "Saved ✓ (the local commit)"));
+    closeDetail();
+  } catch (e) {
+    log("the save failed: " + (e && e.message || e));
+  }
+}
+
+/** THE FILL FROM THE DETAIL: the password's already revealed in the
+ *  field — no second touch (the same trust moment, reused). */
+async function fillFromDetail() {
+  try {
+    const res = await window.__lpFillTab(dEls.d_pass.value,
+      dEls.d_user.value, tabId);
+    log(`filled (${res.count} password field(s))`);
+  } catch (e) {
+    log("the fill failed: " + (e && e.message || e));
+  }
+}
+
+async function copyField(label, value) {
+  if (!value) { log(label + " is blank — nothing to copy"); return; }
+  try { await navigator.clipboard.writeText(value); log(label + " copied"); }
+  catch (e) { log("the copy failed: " + (e && e.message || e)); }
+}
+
+document.getElementById("btn_det_back").addEventListener("click", closeDetail);
+document.getElementById("btn_det_save").addEventListener("click", saveDetail);
+document.getElementById("btn_det_del").addEventListener("click",
+  () => { if (detEntry) deleteEntry(detEntry); });
+document.getElementById("btn_det_fill").addEventListener("click", fillFromDetail);
+document.getElementById("btn_pass_show").addEventListener("click",
+  () => setPassVisible(!detShowPw));
+document.getElementById("btn_det_regen").addEventListener("click", () => {
+  dEls.d_pass.value = genPassword();
+  setPassVisible(true);
+});
+document.getElementById("d_copy_user").addEventListener("click",
+  () => copyField("Username", dEls.d_user.value));
+document.getElementById("d_copy_email").addEventListener("click",
+  () => copyField("Email", dEls.d_email.value));
+document.getElementById("d_copy_pass").addEventListener("click",
+  () => copyField("Password", dEls.d_pass.value));
+dEls.d_totp.addEventListener("input", () => {
+  if (dEls.d_totp.value.trim()) startDetTotp(); else stopDetTotp();
+});
 
 // -- the wiring ------------------------------------------------------------
 
