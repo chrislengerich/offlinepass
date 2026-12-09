@@ -46,22 +46,27 @@ chrome.runtime.onInstalled.addListener(() => {
 let opening = false;
 const EXT_PAGES = new Set(["popup.html", "onboard.html", "app.html", "scan.html"]);
 
+// THE CARD'S RELEASE (the shared gate): the setting's off = no release
+// (the Connector stays held); the default = the Connector app disabled
+// — the CCID interface free for the container's pcscd. BOTH exit paths
+// call it: the dying page's visibilitychange message AND the ledger's
+// onRemoved (the deterministic one — the worker knows the surface's
+// death without racing the dying page's messaging).
+function releaseCard() {
+  return chrome.storage.local.get("autoReleaseCard").then((store) => {
+    if (store.autoReleaseCard === false) return { ok: true, skipped: true };
+    return import("./card/transport-connector.js")
+      .then((m) => m.setConnectorEnabled(false))
+      .then(() => ({ ok: true }));
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === "release-card") {
-    // THE SETTING'S GATE: the autoReleaseCard (the default on = the
-    // undefined) — the off = the no release (the card stays held).
     // THE RESPONSE HELD (return true): the fire-and-forget shape left
     // the sender's channel unanswered, which Chrome surfaces as the
     // unchecked "Could not establish connection" lastError (measured).
-    chrome.storage.local.get("autoReleaseCard").then((store) => {
-      if (store.autoReleaseCard === false) {
-        sendResponse({ ok: true, skipped: true });
-        return null;
-      }
-      return import("./card/transport-connector.js")
-        .then((m) => m.setConnectorEnabled(false))
-        .then(() => sendResponse({ ok: true }));
-    }).catch(() => {
+    releaseCard().then((r) => sendResponse(r)).catch(() => {
       try { sendResponse({ ok: false }); } catch (e) { /* the channel's gone */ }
     });
     return true; // the async sendResponse
@@ -136,7 +141,13 @@ chrome.action.onClicked.addListener(async (tab) => {
 // closes (the event wakes the worker — no persistent run).
 chrome.windows.onRemoved.addListener((windowId) => {
   diag("onRemoved", windowId);
-  pruneSurface(chrome, windowId).catch((e) => {
-    diag("the prune failed:", e && e.message || String(e));
+  pruneSurface(chrome, windowId).then((pruned) => {
+    if (!pruned) return null; // an untracked window — not ours, no release
+    diag("the surface closed — the card's release");
+    return releaseCard();
+  }).then((r) => {
+    if (r) diag("the release:", JSON.stringify(r));
+  }).catch((e) => {
+    diag("the release failed:", e && e.message || String(e));
   });
 });

@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 6,
+  assert.ok(minor > 1 || patch >= 7,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -311,4 +311,21 @@ test("renderList carries no stray identifier (the renamed-parameter class)", () 
     " — the parameter is 'query'");
   assert.ok(fn[1].includes("query.trim() ? `Matches"),
     "the head line keys off the query like the empty state does");
+});
+
+test("the surface's close releases the card (the deterministic exit path)", () => {
+  // THE MEASURED: the visibilitychange on a window's CLOSE is
+  // unreliable — the Connector app stayed enabled after the exit. The
+  // worker already knows the surface's death (the ledger's onRemoved).
+  const bg = readFileSync(path.join(here, "../bg.js"), "utf8");
+  assert.ok(bg.includes("function releaseCard()"),
+    "the shared gate factored (the setting's off = held; the default = the release)");
+  const chain = bg.match(/onRemoved[\s\S]*?pruneSurface\(chrome, windowId\)([\s\S]*?)\}\);/);
+  assert.ok(chain && chain[1].includes("releaseCard()"),
+    "the onRemoved → the ledger's prune → the release (the deterministic path)");
+  assert.ok(!/pruneSurface\(chrome, windowId\)\.catch\(\(e\) => \{[\s\S]*?prune failed/.test(bg),
+    "the old fire-and-forget prune (no release decision) is gone");
+  // The message path keeps its gate (the hide/focus-loss cases).
+  assert.ok(bg.includes('msg.type === "release-card"'),
+    "the dying page's message path stays (the two paths cover each other)");
 });

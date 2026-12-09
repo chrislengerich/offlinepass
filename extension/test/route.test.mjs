@@ -118,10 +118,11 @@ test("pruneSurface: the closed window's id leaves the ledger (the onRemoved's he
   const win = fakeWindows(new Map([[3, "normal"]]));
   const ch = fakeChrome(win, { [SURFACE_KEY]: [
     { id: 3, page: "popup.html" }, { id: 5, page: "scan.html" }] });
-  await pruneSurface(ch, 5);
+  assert.equal(await pruneSurface(ch, 5), true,
+    "the tracked surface's close REPORTS itself — the caller's release decision");
   assert.deepEqual(ch.slot[SURFACE_KEY], [{ id: 3, page: "popup.html" }]);
-  await pruneSurface(ch, 999); // the unknown id: no write, no error
-  assert.deepEqual(ch.slot[SURFACE_KEY], [{ id: 3, page: "popup.html" }]);
+  assert.equal(await pruneSurface(ch, 999), false,
+    "the unknown id: no write, no release (the user's web pages close freely)");
 });
 
 test("focusOrOpenSurface: the same page's tracked surface focuses, no create", async () => {

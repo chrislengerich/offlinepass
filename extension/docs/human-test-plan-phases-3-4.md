@@ -234,3 +234,8 @@ the card's LED; the status line narrates each one.
       insertBefore was killing the switch mid-flight)
 - [ ] And back again: paste → Full → the vault list opens, the rows
       park into the Setup — the round trip BOTH ways, repeatedly
+- [ ] THE EXIT'S CARD RELEASE: the popup closed with the sheet open →
+      the Smart Card Connector app flips OFF (chrome://extensions or
+      the container's pcscd claims the card) — the ledger's onRemoved
+      release, no dying-page race; the "Release card on exit" OFF
+      holds the Connector as configured

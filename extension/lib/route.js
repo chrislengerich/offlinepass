@@ -107,13 +107,17 @@ export async function trackSurface(chromeLike, created, page) {
 }
 
 /** THE SELF-HEAL: a closed window leaves the ledger (the
- *  windows.onRemoved's handler — the event wakes the worker). */
+ *  windows.onRemoved's handler — the event wakes the worker). Returns
+ *  whether the closed window WAS a tracked surface — the caller's
+ *  release decision (the card dies with the surface's page). */
 export async function pruneSurface(chromeLike, windowId) {
   const surfaces = await readSurfaces(chromeLike);
   const next = surfaces.filter((s) => s.id !== windowId);
   if (next.length !== surfaces.length) {
     await writeSurfaces(chromeLike, next);
+    return true;
   }
+  return false;
 }
 
 /** The open-or-focus for the in-page navigations (the scan window's
