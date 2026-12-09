@@ -55,10 +55,30 @@ const EXT_PAGES = new Set(["popup.html", "onboard.html", "app.html", "scan.html"
 function releaseCard() {
   return chrome.storage.local.get("autoReleaseCard").then((store) => {
     if (store.autoReleaseCard === false) return { ok: true, skipped: true };
-    return import("./card/transport-connector.js")
-      .then((m) => m.setConnectorEnabled(false))
-      .then(() => ({ ok: true }));
+    return disableConnectorWithRetry().then((r) => ({ ok: true, ...r }));
   });
+}
+
+/** THE INCONSISTENCY'S FIX (the user's report: the disable lands only
+ *  SOMETIMES): the disable DEFERS while the Connector's own worker
+ *  holds the live SCard session the popup's sheet left open — a single
+ *  setEnabled lands only when the app idles, which is a coin flip at
+ *  exit time. The disable VERIFIES via connectorEnabled() and RETRIES
+ *  (600ms apart, eight tries ≈ 5s — the worker stays alive for the
+ *  chain), and every attempt lands in the diag so the console shows
+ *  exactly what the app did. */
+async function disableConnectorWithRetry() {
+  const transport = await import("./card/transport-connector.js");
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    await transport.setConnectorEnabled(false);
+    const enabled = await transport.connectorEnabled();
+    diag("the disable attempt", attempt + ":", enabled
+      ? "STILL ENABLED — retrying" : "released ✓");
+    if (!enabled) return { released: true, attempts: attempt };
+    await new Promise((r) => setTimeout(r, 600));
+  }
+  diag("THE RELEASE EXHAUSTED — the Connector stayed enabled");
+  return { released: false, attempts: 8 };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

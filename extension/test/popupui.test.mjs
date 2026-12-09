@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 7,
+  assert.ok(minor > 1 || patch >= 8,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -328,4 +328,21 @@ test("the surface's close releases the card (the deterministic exit path)", () =
   // The message path keeps its gate (the hide/focus-loss cases).
   assert.ok(bg.includes('msg.type === "release-card"'),
     "the dying page's message path stays (the two paths cover each other)");
+});
+
+test("the disable VERIFIES and RETRIES (the inconsistent-release's fix)", () => {
+  // THE MEASURED: the single setEnabled landed only when the
+  // Connector's own worker idled — the live SCard session the popup's
+  // sheet left open deferred the disable, a coin flip at exit time.
+  const bg = readFileSync(path.join(here, "../bg.js"), "utf8");
+  const fn = bg.match(/async function disableConnectorWithRetry\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(fn, "the verify-then-retry disable exists");
+  assert.ok(fn[1].includes("connectorEnabled()"),
+    "every attempt VERIFIES via the enabled probe");
+  assert.ok(fn[1].includes("setTimeout(r, 600)"),
+    "the retry waits (600ms — the app's idle window)");
+  assert.ok(fn[1].includes("released ✓") && fn[1].includes("THE RELEASE EXHAUSTED"),
+    "the diag names both outcomes — the console shows what the app did");
+  assert.ok(bg.includes("disableConnectorWithRetry().then((r) => ({ ok: true, ...r }))"),
+    "releaseCard carries the retry's result (the message path + the ledger's both)");
 });

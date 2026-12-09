@@ -239,3 +239,8 @@ the card's LED; the status line narrates each one.
       the container's pcscd claims the card) — the ledger's onRemoved
       release, no dying-page race; the "Release card on exit" OFF
       holds the Connector as configured
+- [ ] THE EXIT'S RELEASE, THE VERIFIED ONE: the popup closed with the
+      sheet open → the worker console shows the disable attempts
+      ("the disable attempt N …") ending in "released ✓" (or the
+      EXHAUSTED line — paste it if so); the Connector app flips OFF
+      consistently across THREE consecutive close-reopen cycles
