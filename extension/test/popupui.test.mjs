@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 15,
+  assert.ok(minor > 1 || patch >= 16,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -399,7 +399,7 @@ test("THE CONNECTOR'S ENVELOPE (the user's design: the default DISABLED)", () =>
   const finallyIdx = env[1].indexOf("finally");
   assert.ok(finallyIdx > -1 && env[1].indexOf("setConnectorEnabled(false)", finallyIdx) > -1,
     "the disable rides the finally — unconditional");
-  assert.ok(env[1].includes("await fn(await opener(log))"),
+  assert.ok(env[1].includes("await fn(transport)"),
     "the callback receives the opened transport (the injected opener)");
   // The popup's flows ride the envelope; the per-flow releases are GONE.
   const full = ext("popupfull.js");

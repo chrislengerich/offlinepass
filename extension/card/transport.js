@@ -90,6 +90,7 @@ export async function openTransport(log = () => {}) {
 export async function withConnector(fn, log = () => {}, opener = openTransport) {
   const { setConnectorEnabled, connectorEnabled } =
     await import("./transport-connector.js");
+  let transport = null;
   try {
     if (!(await connectorEnabled())) {
       await setConnectorEnabled(true);
@@ -101,8 +102,21 @@ export async function withConnector(fn, log = () => {}, opener = openTransport) 
         await new Promise((r) => setTimeout(r, 400));
       }
     }
-    return await fn(await opener(log));
+    transport = await opener(log);
+    return await fn(transport);
   } finally {
+    // THE CLEAN CLOSE BEFORE THE DISABLE: the transport's disconnect
+    // (the SCard handles + the lib's Context dispose — the port's
+    // INTENTIONAL close, the pinger's timers cleared with it) runs
+    // BEFORE the Connector app's disable — the disable then kills an
+    // already-closed port. Without it, the app's death disconnected a
+    // LIVE port and the lib's keep-alive pinger posted to the corpse
+    // (the measured uncaught "Attempting to use a disconnected port
+    // object").
+    if (transport && typeof transport.disconnect === "function") {
+      try { await transport.disconnect(); }
+      catch (e) { log("the transport's close stumbled: " + (e.message || e)); }
+    }
     await setConnectorEnabled(false);
   }
 }

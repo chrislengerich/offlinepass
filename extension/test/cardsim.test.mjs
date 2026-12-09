@@ -18,11 +18,14 @@ import crypto from "node:crypto";
 
 globalThis.chrome = {
   management: {
-    async get() { return { enabled: connectorState }; },
-    async setEnabled(appId, enabled) { connectorState = enabled; },
+    async get() { managementLog.push(["get"]); return { enabled: connectorState }; },
+    async setEnabled(appId, enabled) {
+      managementLog.push(["setEnabled", enabled]); connectorState = enabled;
+    },
   },
   runtime: {
     async sendMessage(appId, msg) {
+      managementLog.push(["sendMessage", msg?.type]);
       if (msg?.type === "ping") {
         pongDispatch({ type: "pong", data: {} }, { id: appId });
       }
@@ -33,6 +36,7 @@ globalThis.chrome = {
 };
 let connectorState = false;
 let pongDispatch = null;
+const managementLog = [];
 
 const { OpenPgpCard } = await import("../card/openpgp.js");
 const { setPinPrompt } = await import("../card/openpgp.js");
@@ -79,11 +83,15 @@ test("the sim's full pipeline: the envelope → the APDU whitelist → the paylo
 
   setPinPrompt(async () => "123456");   // the USER pin (the masked modal's shape)
 
+  const closed = [];
   const out = await withConnector(async (transport) => {
     const card = new OpenPgpCard(transport);
     await card.select();
     return decryptWithCard(blob, card, () => {});
-  }, () => {}, async () => ({ xfrBlock: (apdu) => sim.xfr(apdu) }));
+  }, () => {}, async () => ({
+    xfrBlock: (apdu) => sim.xfr(apdu),
+    disconnect: async () => { closed.push("disconnect"); managementLog.push(["disconnect"]); },
+  }));
 
   assert.equal(new TextDecoder().decode(out.data), PAYLOAD,
     "the APDU-level card sim opens the real envelope");
@@ -106,6 +114,16 @@ test("the sim's full pipeline: the envelope → the APDU whitelist → the paylo
   // THE PIN'S ONCE: the first decrypt = exactly ONE verify APDU.
   assert.equal(sim.verifyCount, 1,
     "the lazy verify: ONE prompt cycle for the first decrypt");
+  // THE CLEAN CLOSE BEFORE THE DISABLE (the measured uncaught
+  // "disconnected port object" — the lib's pinger posting to the port
+  // the app's death disconnected): the transport's disconnect runs
+  // BEFORE the final setEnabled(false).
+  assert.deepEqual(closed, ["disconnect"], "the transport's close ran");
+  const timeline = managementLog.map((c) => c[0] + (c[1] !== undefined ? ":" + c[1] : ""));
+  const disableIdx = timeline.lastIndexOf("setEnabled:false");
+  const closeIdx = timeline.indexOf("disconnect");
+  assert.ok(closeIdx > -1 && disableIdx > closeIdx,
+    "the disconnect precedes the app's disable: " + timeline.join(" → "));
 });
 
 test("the sim's SECOND decrypt: ZERO verify APDUs (the card remembers)", async () => {

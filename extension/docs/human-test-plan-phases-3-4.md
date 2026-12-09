@@ -287,3 +287,8 @@ the card's LED; the status line narrates each one.
       list shows WITH the Vault tab highlighted (the setup tab's stale
       highlight gone); every round trip leaves the tab and the screen
       agreeing
+- [ ] THE PORT'S CLEAN CLOSE: the card work across MANY
+      close/reopen cycles — the console stays CLEAN (no uncaught
+      "Attempting to use a disconnected port object" — the lib's
+      keep-alive pinger now dies with the transport's intentional
+      disconnect, before the app's disable)
