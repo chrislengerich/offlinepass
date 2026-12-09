@@ -40,8 +40,8 @@
     <button id="mode_paste" class="modebtn" title="Default: the toolbar click opens the paste scanner (the phone's QR).">Paste mode</button>
     <button id="mode_full" class="modebtn" title="Full mode: the vault fills the current tab — the entries matched to the site, the touch decrypts on pick.">Full mode</button>
   </div>
-  <div id="dev" class="dev none">No security key paired yet.</div>
-  <div id="devlist"></div>
+  <div id="dev" class="dev none pasteonly">No security key paired yet.</div>
+  <div id="devlist" class="pasteonly"></div>
   <div id="vault" class="hidden">
     <div id="vault_head" class="sechead">The vault:</div>
     <input id="vaultsearch" type="search"
@@ -49,8 +49,8 @@
       style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:7px 8px;font-size:0.85rem;background:#1d2027;color:#eee;border:1px solid #3a3f4a;border-radius:6px;" />
     <div id="vaultlist"></div>
   </div>
-  <button id="btn_scan">Scan a paste (auto-fill)</button>
-  <div id="pairbtns" class="hidden">
+  <button id="btn_scan" class="pasteonly">Scan a paste (auto-fill)</button>
+  <div id="pairbtns" class="hidden pasteonly">
     <button id="btn_restore" class="secondary">Scan the phone's pairing QR (an existing setup)</button>
     <button id="btn_pair" class="secondary">Pair a new key (the phone scans this)</button>
   </div>

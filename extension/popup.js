@@ -16,18 +16,27 @@ let mode = "paste";
 const urlTab = new URLSearchParams(location.search).get("tab");
 const fixedTabId = urlTab != null ? parseInt(urlTab, 10) : null;
 
+// THE MODES SEPARATED: each mode's surface carries ONLY its own
+// furniture — the full mode's vault view shows nothing of the paste
+// flow (the device list, the scan, the pairing), the paste mode's
+// scan-first view shows nothing of the vault. The shared rows (the
+// self-test, the card release, the docs link) stay in both.
 function applyMode() {
   document.getElementById("mode_paste").classList.toggle("on", mode === "paste");
   document.getElementById("mode_full").classList.toggle("on", mode === "full");
   const vault = document.getElementById("vault");
   const scan = document.getElementById("btn_scan");
   const pairbtns = document.getElementById("pairbtns");
+  const pasteOnly = document.querySelectorAll(".pasteonly");
   if (mode === "full") {
     vault.classList.remove("hidden");
-    scan.classList.add("secondary");
+    scan.classList.add("hidden");
     pairbtns.classList.add("hidden");
+    pasteOnly.forEach((el) => el.classList.add("hidden"));
   } else {
+    pasteOnly.forEach((el) => el.classList.remove("hidden"));
     vault.classList.add("hidden");
+    scan.classList.remove("hidden");
     scan.classList.remove("secondary");
     // THE UNPAIRED PASTE = THE STATE 0: both pairing paths shown — the
     // scan of the phone's existing record (the restore) or the new-key

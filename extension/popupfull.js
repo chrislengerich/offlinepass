@@ -204,74 +204,17 @@ async function pageHostOf() {
 
 /** The setup gate: no sealed store AND no repo config = the first run —
  *  the GUIDED onboarding (the Android GetStarted's shape: the repo →
- *  the key → the sync+seal), not the app page's power surface. */
+ *  the key → the sync+seal), not the app page's power surface. The
+ *  paste-dependent conversion paths are GONE (the modes separated):
+ *  the full mode sets up on its own — the repo + the key + the sync —
+ *  and a paste-mode user migrating here runs the same guided flow
+ *  (the phone's config paste no longer bridges; the scan window's
+ *  bootstrap handler stays for the paste mode but nothing in the full
+ *  mode opens it). */
 async function gateOrRun() {
   store = await loadStore();
   const { url, token } = await chrome.storage.local.get(["url", "token"]);
   if (!store && !(url && token)) {
-    // THE STATE MACHINE: the state 0 (nothing) / the state 1 (the paste
-    // paired) / the bootstrapped (the config received from the phone).
-    const { devices, bootstrapUrl, bootstrapPat } = await chrome.storage.local
-      .get(["devices", "bootstrapUrl", "bootstrapPat"]);
-    const pastePaired = Array.isArray(devices) && devices.length > 0;
-    // THE BOOTSTRAPPED CONFIG = THE AUTO-SETUP (no user input — the
-    // card touches only: the vault decrypt + the re-seal).
-    if (bootstrapUrl && bootstrapPat) {
-      vaultHead.textContent = "Converting to full mode (the auto-setup):";
-      const btn = document.createElement("button");
-      btn.textContent = "Sync + seal (touch the key when asked)";
-      btn.onclick = async () => {
-        btn.disabled = true;
-        try {
-          const card = await ensureCard();
-          log("Syncing the bootstrapped repo (the touches)…");
-          const { syncVault } = await import("./git.js");
-          const out = await syncVault({ httpUrl: bootstrapUrl, token: bootstrapPat,
-            card, onLog: log });
-          const bytes = await new window.LightningFS("offlinepass-fs")
-            .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-          log("Decrypting for the re-seal (a touch)…");
-          const { decryptWithCard } = await import("./card/decrypt.js");
-          const result = await decryptWithCard(bytes, card, log);
-          const env = JSON.parse(new TextDecoder().decode(result.data));
-          log("Re-sealing per item…");
-          const { recipientKeys } = await import("./git.js");
-          const fsp = new window.LightningFS("offlinepass-fs");
-          const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-          const sealed = await sealStore(env, recipients);
-          Object.assign(sealed, await sealPat(bootstrapPat, recipients));
-          await saveStore(sealed);
-          store = sealed;
-          await chrome.storage.local.remove(["bootstrapUrl", "bootstrapPat"]);
-          log(`Full mode ready (rev ${out.rev}).`, true);
-          await openSheet();
-        } catch (err) {
-          log("The conversion failed: " + (err && err.message || err));
-          btn.disabled = false;
-        }
-      };
-      vaultList.textContent = "";
-      vaultList.append(btn);
-      return false;
-    }
-    // THE STATE 1 (the paste paired, nothing bootstrapped): the phone
-    // sends the config paste — the instruction + the scan.
-    if (pastePaired) {
-      vaultHead.textContent = "Convert to full mode from the paste setup:";
-      vaultList.textContent = "";
-      const btn = document.createElement("button");
-      btn.textContent = "Receive the bootstrap from the phone";
-      btn.onclick = () => {
-        const q = tabId != null ? "?tab=" + tabId + "&" : "?";
-        chrome.windows.create({ url: "scan.html" + q + "expect=bootstrap",
-          type: "popup", width: 560, height: 720, focused: true });
-        window.close();
-      };
-      vaultList.append(btn);
-      log("On the phone: the repo-config item → send it to this " +
-        "computer (the paste flow) — the full mode configures itself.");
-      return false;
-    }
     // THE STATE 0: the guided onboarding (the manual repo+PAT path).
     vaultHead.textContent = "Full mode — needs its first setup:";
     const btn = document.createElement("button");
