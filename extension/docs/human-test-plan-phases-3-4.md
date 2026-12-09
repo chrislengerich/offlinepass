@@ -98,3 +98,68 @@ only network = the GitHub sync itself. The extension = Load unpacked
       sync completes
 - [ ] The card unplugged mid-decrypt → the clean error; the retry works
       after the replug
+
+## 5. The FULL mode's views (the feature/full-mode-ui pass)
+
+The precondition: the full mode set up (the guided onboarding done —
+the store sealed), the popup in the Full mode tab. EVERY touch below =
+the card's LED; the status line narrates each one.
+
+### 5a. The modes' separation
+- [ ] The Full mode tab: the device list, the "Scan a paste" button and
+      the pairing pair are GONE (only the vault's surface + the shared
+      card rows remain); the window's width breathes (the 536px shape)
+- [ ] The Paste mode tab: the paste surface back, the vault gone; the
+      switch mid-view closes every view and the editor plaintexts die
+
+### 5b. The list
+- [ ] The two-line rows: the name — identity, the modified date, the
+      ⏱ on the TOTP-bearing entries
+- [ ] The search: two words ("git ko") narrow like one; a word in the
+      email or the URL matches; the note does NOT (the sealed-half rule)
+- [ ] The sort chip: Name only ↔ Modified ↓; the choice survives the
+      popup's reopen
+
+### 5c. The detail
+- [ ] ✎ opens the detail — the public fields instant, ONE touch
+      reveals the password/note/TOTP; the live code ticks with the
+      countdown; the ⏱-less entry shows no code
+- [ ] The copy buttons land the values on the clipboard; the blank
+      field's copy says so
+- [ ] Show/Hide; the Regen replaces the field (visible); the Save
+      (a touch) commits + pushes, the list re-sorted, the modified
+      date refreshed with NO extra touch
+- [ ] The TOTP URI paste → the live code appears; the Scan QR → the
+      camera → the otpauth:// QR pre-fills the field (nothing saved
+      until Save); a non-otpauth QR is rejected with the status
+- [ ] The Delete (in the detail): the confirm, the tombstone, the
+      entry gone from the list — and STILL gone after a sync round-trip
+- [ ] The fill from the detail: NO second touch (the field's value
+      fills the tab)
+- [ ] Closing the detail clears the password/note/TOTP fields
+
+### 5d. The add entry
+- [ ] Add entry: the URL pre-fills from the tab's host; the password
+      pre-generated and visible; the regen works
+- [ ] The save with the same site + the same username as an existing
+      entry = the UPDATE (the status says so); a new identity = new
+- [ ] The SL alias button only when the SL item is linked; the created
+      alias lands in the EMAIL field; the save carries it
+
+### 5e. The export
+- [ ] Export…: the checkboxes off the metadata (no touch to pick); the
+      select-all starts OFF; the count line follows
+- [ ] The render: ONE touch, the frames loop on the canvas; the
+      phone's QRFT import reads the single (object) and the multi
+      (array) payload; the re-import of the same = the dedupe (the
+      local kept)
+
+### 5f. The import
+- [ ] The Proton export / the Google CSV via the file → the parse →
+      the summary → the confirm = ONE touch, one commit; the entries
+      carry the provenance note; the vault syncs clean after
+- [ ] The QRFT from the phone (its own format): the camera reads the
+      phone's export QR; the existing entries skip (the status names
+      them), the new ride in
+- [ ] The wrong format picked (a CSV parsed as Proton) → the honest
+      "not a plaintext …" status, NO commit

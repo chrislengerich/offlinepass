@@ -52,9 +52,18 @@
     — the phone's trust model reused; the one-time PRF registration)
   - the sync: isomorphic-git over HTTPS with a token (the MV3's
     no-TCP; the SSH stays the phone's identity)
-  - the full CRUD + the search + the TOTP + the remote attach
+  - [x] the full CRUD + the search + the TOTP + the multi-entry fill
+    (the popup's full mode: the list with the all-words search + the
+    sort chip, the detail with the copy/show-hide/the live TOTP/the
+    delete, the add entry with the SL alias, the TOTP enrollment by
+    the camera scan, the export picker + the import — the Android
+    parity pass; the note-search diverges — the note is sealed, the
+    search stays metadata-only; the remote ATTACH to a local-only
+    vault stays open below)
   - the QRFT both directions (the export to the phone, the camera
-    import)
+    import) — [x] the export picker + the QRFT/CSV import live in the
+    popup's full mode now; the remote attach and the remaining polish
+    stay open
   - the phases: ① the card-over-WebUSB prototype ② the openpgp.js
     integration + the decrypt ③ the git + the CRUD + the config ④ the
     QRFT + the TOTP polish

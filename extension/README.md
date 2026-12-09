@@ -68,6 +68,60 @@ sign slots) is independent — see
 | `lib/qrft.js` / `lib/store.js` | the QR reassembly + the pairing store |
 | `pair.html/js`, `scan.html/js` | the pair wizard + the scan window |
 | `selftest.html/js` | the in-browser self-test over the fixed cross-impl vectors |
+| `popupfull.js` | the FULL mode's session: the sealed-store sheet, the views (the detail, the add, the export, the import, the TOTP enroll), the sync |
+| `lib/sealstore.js` / `lib/sealsession.js` | the device-local sealed cache (the manifest + the per-item secrets) + the two-push session |
+| `lib/listui.js` | the list's pure logic: the all-words search, the ordering, the export payload, the QRFT-import dedupe |
+| `onboard.html/js` | the FULL mode's guided setup (the repo → the key → the sync+seal) |
+
+## The FULL mode (pre-alpha)
+
+The mode bar's second tab: the in-browser vault on the SAME card — no
+phone paste involved. The modes are SEPARATED: the full mode's surface
+carries none of the paste furniture (the device list, the scan, the
+pairing), the paste mode's carries none of the vault. Setup is the
+guided flow (`onboard.html`): the repo's HTTPS URL + PAT → the key →
+the first sync seals the store (the manifest + the per-item secrets,
+encrypted to the repo's recipients — no plaintext at rest, the card is
+the only key).
+
+The popup's views (each hides the list; the back returns to it):
+
+- **The list** — the site-matched entries first, then all: the
+  all-words search over name/username/email/URLs (the note is sealed —
+  the search never touches the card), the persisted sort chip
+  (Name only ↔ Modified ↓), the modified dates, the ⏱ TOTP marker.
+  The row click = fill (the two-push contract); ✎ = the detail.
+- **The detail** — the editable fields (name, username, email, URLs,
+  password with show/hide, note, TOTP URI), the per-field copy, the
+  LIVE TOTP code (the 1s tick + the countdown), the regen, the fill
+  (from the already-revealed field — no second touch), the save, the
+  delete. The secret half arrives with ONE touch; closing clears it.
+- **The add entry** — the URL, the email (+ the real SimpleLogin
+  alias when the SL item is linked — it lands in the email field),
+  the username, the generated password (regen, show/hide), the notes.
+  The save rides the site+identity upsert: a same-site same-identity
+  entry updates.
+- **The export** — the checkbox picker (picking costs no touch; the
+  select-all starts OFF), the render = ONE full-vault decrypt for the
+  whole selection, the QRFT frames looped on the canvas for the
+  phone's QRFT import. Single entry = the item object, several = the
+  array (the phone's parser takes both). **Plain QRFT — anyone
+  scanning reads the secrets.**
+- **The import** — the format named explicitly (Proton export /
+  Google Passwords CSV), the channel chosen (the USB file / the
+  phone's QRFT scan), the summary confirm, ONE commit (one
+  union-merge, one re-encrypt, one push). The QRFT own-format route
+  dedupes at the write (the local kept).
+- **The TOTP enrollment** — the camera scan of an otpauth:// QR
+  (or the paste into the field) pre-fills the URI; it never saves
+  alone — the Save commits it after the review.
+
+Writes share one shape (`vaultWrite`): one decrypt (a touch) → the
+mutation → the re-encrypt/commit/push (the sealed PAT) → the re-seal
+(no touches — the public-key encrypts) → the list patched in place.
+The paste era's bootstrap bridge (the phone's repo-config paste
+converting a paste setup to the full mode) is DORMANT — a paste user
+migrates through the guided onboarding instead.
 
 ## Tests
 
