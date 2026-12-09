@@ -1228,6 +1228,58 @@ async function paintSetup() {
     : (token
       ? "The PAT: the legacy token rides in storage — it seals at the next sync."
       : "No PAT — the guided setup first.");
+  // THE SIMPLELOGIN'S STATE (the free metadata — the linked account's
+  // email rides the SL item's meta; the domains come live at the alias
+  // time). The button's label flips with the state (the Android's
+  // Link/Relink).
+  const slEntry = findSimpleLoginEntry(session?.manifest);
+  document.getElementById("s_sl").textContent = slEntry
+    ? "SimpleLogin: linked (" + (slEntry.email || "the account email") + ")"
+    : "SimpleLogin: not linked. The aliases are created on the linked account.";
+  document.getElementById("btn_sl_link").textContent =
+    slEntry ? "Relink SimpleLogin" : "Link SimpleLogin";
+}
+
+/** THE SIMPLELOGIN'S LINK (the Android's linkSimpleLogin port): the
+ *  pasted key → the GET /api/user_info VALIDATION (the 401 = the
+ *  wrong key, refused by name) → the v5 options' domains → the api
+ *  key stores AS A VAULT ITEM (the name "SimpleLogin API", the linked
+ *  account's email in the email field, the SL host URL, the domains
+ *  note) — the card-encrypted, synced storage the alias features arm
+ *  on. The relink = the uuid reuse (the update in place — the merge
+ *  propagates it; a removal-without-tombstone would resurrect the old
+ *  key on the peer's next sync). */
+async function linkSimpleLogin() {
+  const keyInput = document.getElementById("sl_key");
+  const key = keyInput.value.trim();
+  if (!key) { log("the SimpleLogin api key first"); return; }
+  log("Verifying the SimpleLogin key…");
+  try {
+    const { createSlChain } = await import("./lib/slchain.js");
+    const sl = createSlChain();
+    const info = await sl.userInfo(key);
+    const domains = await sl.aliasDomains(key);
+    const note = "Created via offlinepass (SimpleLogin)" +
+      (domains.length ? "\nSimpleLogin alias domains: " + domains.join(", ") : "");
+    const existing = findSimpleLoginEntry(session?.manifest);
+    const { upsertItem } = await import("./vault.js");
+    await vaultWrite((env) => {
+      const item = newLoginItem({
+        name: "SimpleLogin API",
+        email: info.email,
+        password: key,
+        urls: ["https://app.simplelogin.io"],
+        note,
+      });
+      if (existing) item.data.metadata.itemUuid = existing.uuid;
+      upsertItem(env, item);
+    });
+    log(`SimpleLogin linked (${info.email}) — the api key stores as a vault item.`);
+    keyInput.value = "";
+    await paintSetup();
+  } catch (e) {
+    log("SimpleLogin link failed: " + (e && e.message || e));
+  }
 }
 
 /** THE DANGER ZONE: the local state's forget — the sealed store, the
@@ -1252,6 +1304,7 @@ document.getElementById("btn_tab_setup").addEventListener("click", openSetup);
 document.getElementById("btn_sync_now").addEventListener("click", syncNow);
 document.getElementById("btn_rerun_setup").addEventListener("click", openOnboard);
 document.getElementById("btn_forget_store").addEventListener("click", forgetStore);
+document.getElementById("btn_sl_link").addEventListener("click", linkSimpleLogin);
 document.getElementById("btn_goto_paste").addEventListener("click",
   () => window.dispatchEvent(new CustomEvent("lp-set-mode", { detail: { mode: "paste" } })));
 

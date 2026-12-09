@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 10,
+  assert.ok(minor > 1 || patch >= 11,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -368,4 +368,14 @@ test("the host permissions carry no codeload (the narrowed surface)", () => {
   const hosts = manifest.host_permissions.join(" ");
   assert.ok(!hosts.includes("codeload"),
     "codeload.github.com serves the archive downloads nothing fetches");
+});
+
+test("the Setup's SimpleLogin section: the state line, the a/b/c hint, the Link/Relink", () => {
+  for (const id of ["s_sl", "sl_key", "btn_sl_link"]) {
+    assert.ok(htmlIds.has(id), "the Setup's SimpleLogin needs #" + id);
+  }
+  assert.ok(html.includes("app.simplelogin.io/dashboard/api_key"),
+    "the a/b/c hint links the API key's dashboard page");
+  assert.ok(ext("popupfull.js").includes('slEntry ? "Relink SimpleLogin"'),
+    "the button's label flips with the linked state (the Android's Link/Relink)");
 });

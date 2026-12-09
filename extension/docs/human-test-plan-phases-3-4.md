@@ -253,3 +253,12 @@ the card's LED; the status line narrates each one.
 - [ ] THE SURFACE NARROWED: codeload.github.com is GONE from the
       manifest (nothing fetched it) — the sync/clone/push still work
       against github.com
+- [ ] THE SIMPLELOGIN'S LINK (the Setup tab): not linked → the state
+      line + the a/b/c hint (the dashboard link) + the key input; the
+      Link with a WRONG key → the named 401 refusal, no item written;
+      the Link with a good key → ONE touch, the vault item created
+      (the name "SimpleLogin API", the account's email, the SL URL,
+      the domains note) and the state line flips to linked; the RELINK
+      with a second key updates the SAME item (the uuid reused, no
+      duplicate); the Add Entry's ✨ link appears after the link +
+      the sync-less reopen
