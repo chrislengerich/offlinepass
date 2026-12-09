@@ -58,17 +58,9 @@ setTouchPrompt((on) => {
   } else if (!on && el) el.remove();
 });
 
-// THE SETTING'S TOGGLE: the storage's autoReleaseCard (the default on
-// = the undefined); the worker reads it at the release-time.
-{
-  const chk = document.getElementById("chk_release");
-  chrome.storage.local.get("autoReleaseCard", (v) => {
-    chk.checked = v.autoReleaseCard !== false;
-  });
-  chk.addEventListener("change", () => {
-    chrome.storage.local.set({ autoReleaseCard: chk.checked });
-  });
-}
+// (THE SETTING'S TOGGLE REMOVED — the user's call: the envelope design
+// disables the Connector around EVERY request, so the exit's release
+// is a safety net with nothing to configure.)
 setPinPrompt(async (attempt) => {
   // THE MASKED MODAL: the window.prompt shows the typed text in the
   // clear (the measured complaint) — the overlay with the type=
@@ -177,24 +169,22 @@ function downloadLogs() {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-/** The card acquisition (the app.js pattern): the paired device or the
- *  WebUSB request prompt. */
-async function ensureCard() {
-  // THE LIFECYCLE TOGGLE: the Connector enabled for the card ops'
-  // duration, disabled at each flow's end — the CCID released for the
-  // Linux container's pcscd between uses (the dual-use arbitration).
-  const { setConnectorEnabled } = await import("./card/transport-connector.js");
-  await setConnectorEnabled(true);
-  const { OpenPgpCard } = await import("./card/openpgp.js");
-  const card = await OpenPgpCard.open(log);
-  await card.select();
-  return card;
-}
-async function releaseConnector() {
-  try {
-    const { setConnectorEnabled } = await import("./card/transport-connector.js");
-    await setConnectorEnabled(false);
-  } catch (e) { /* the best-effort release */ }
+/** THE CARD REQUEST ENVELOPE (the user's design: the Connector app
+ *  DISABLED BY DEFAULT — even with the popup open — enabled ONLY
+ *  around the actual card requests, disabled immediately after; the
+ *  container's pcscd interleaves between ANY two requests). The card
+ *  remembers its PW1 verification ACROSS the envelopes (the card
+ *  hardware's state — the lazy verify in decrypt.js) — the PIN asks
+ *  once per card-power-session, never per request. The exit's
+ *  releaseCard (the ledger's onRemoved) = the idempotent safety net. */
+async function withCard(fn) {
+  const { withConnector } = await import("./card/transport.js");
+  return withConnector(async (transport) => {
+    const { OpenPgpCard } = await import("./card/openpgp.js");
+    const card = new OpenPgpCard(transport);
+    await card.select();
+    return fn(card);
+  }, log);
 }
 
 async function pageHostOf() {
@@ -270,12 +260,14 @@ async function gateOrRun() {
 /** PUSH 1: the manifest decrypt (once per popup) + the site-filtered
  *  render. The touch prompt = this call. */
 async function openSheet() {
-  const card = await ensureCard();
-  log("Touch the security key (the vault manifest)…");
-  session = createSession(store, card, log);
-  const manifest = await session.ensureManifest();
+  session = await withCard(async (card) => {
+    log("Touch the security key (the vault manifest)…");
+    const s = createSession(store, card, log);
+    await s.ensureManifest();
+    return s;
+  });
   pageHost = await pageHostOf();
-  log(`the manifest: ${manifest.length} entries`);
+  log(`the manifest: ${session.manifest.length} entries`);
   renderList();
   // THE SEARCH: the stub-content filter (the name/username/urls — the
   // Android's rule; the full content = the per-item unlock). The
@@ -386,14 +378,16 @@ function renderList(query = "") {
 /** PUSH 2: the picked entry's secret decrypt → the fill → the wipe. */
 async function pick(entry) {
   try {
-    // THE CARD'S SWAP: the release (this flow's or the sync's) killed
-    // the session's captured transport — the fresh card goes into the
-    // session before the secret unwrap ("the api instance is already
-    // disposed", the measured).
-    const card = await ensureCard();
-    session.setCard(card);
-    log("Touch the security key (the fill)…");
-    const sec = await session.secretFor(entry.uuid);
+    // THE ENVELOPE: the enable → the secret's unwrap → the disable —
+    // the fill's tab-messaging runs OUTSIDE it (the connector's free
+    // during the network). The card's swap rides inside (the session's
+    // captured transport dies with every envelope's disable — the
+    // fresh card per request, the session's setCard).
+    const sec = await withCard(async (card) => {
+      session.setCard(card);
+      log("Touch the security key (the fill)…");
+      return session.secretFor(entry.uuid);
+    });
     if (!sec) throw new Error("the entry's secret missing in the store");
     const res = await window.__lpFillTab(sec.password, entry.username, tabId);
     log(`filled (${res.count} password field(s))`);
@@ -402,93 +396,92 @@ async function pick(entry) {
     setTimeout(() => { log(""); }, 4000);
   } catch (e) {
     log("the fill failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
   }
 }
 
 /** THE SYNC: the repo fetch/merge/push (the sealed PAT) → the re-seal
- *  into the manifest + the per-item secrets. */
+ *  into the manifest + the per-item secrets. THE ENVELOPE HOLDS ACROSS
+ *  THE WHOLE SYNC (the git's fetch/push interleave the card's decrypts
+ *  inside syncVault — splitting would mean restructuring the merge;
+ *  the hold = the sync's duration, the user-intent moment — the
+ *  container's pcscd waits it out). */
 async function syncNow() {
   try {
-    const card = await ensureCard();
-    const { url } = await chrome.storage.local.get("url");
-    if (!url) throw new Error("no repo configured — the setup first");
-    // THE PAT: the sealed unwrap (a push) or the storage token's
-    // one-time migration (the app page's legacy input).
-    let pat = store?.pat ? await unsealPat(store, card, log) : null;
-    if (!pat) {
-      const { token } = await chrome.storage.local.get("token");
-      if (!token) throw new Error("no PAT — the setup first");
-      pat = token;
-    }
-    const { syncVault } = await import("./git.js");
-    const out = await syncVault({ httpUrl: url, token: pat, card, onLog: log });
-    // The merged + pushed vault file → one decrypt (a push) → the re-seal.
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    log("sealing the store…");
-    const result = await (await import("./card/decrypt.js")).decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
-    const recipients = await (await import("./git.js")).recipientKeys(
-      new window.LightningFS("offlinepass-fs"), REPO_DIR);
-    const sealed = await sealStore(env, recipients);
-    if (!sealed.pat && pat) Object.assign(sealed, await sealPat(pat, recipients));
-    await saveStore(sealed);
-    store = sealed;
-    session = null; // the fresh store = the fresh session
-    log(`synced (rev ${out.rev}) — touch to open the sheet`);
+    await withCard(async (card) => {
+      const { url } = await chrome.storage.local.get("url");
+      if (!url) throw new Error("no repo configured — the setup first");
+      // THE PAT: the sealed unwrap (a push) or the storage token's
+      // one-time migration (the app page's legacy input).
+      let pat = store?.pat ? await unsealPat(store, card, log) : null;
+      if (!pat) {
+        const { token } = await chrome.storage.local.get("token");
+        if (!token) throw new Error("no PAT — the setup first");
+        pat = token;
+      }
+      const { syncVault } = await import("./git.js");
+      const out = await syncVault({ httpUrl: url, token: pat, card, onLog: log });
+      // The merged + pushed vault file → one decrypt (a push) → the re-seal.
+      const bytes = await new window.LightningFS("offlinepass-fs")
+        .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+      log("sealing the store…");
+      const result = await (await import("./card/decrypt.js")).decryptWithCard(bytes, card, log);
+      const env = JSON.parse(new TextDecoder().decode(result.data));
+      const recipients = await (await import("./git.js")).recipientKeys(
+        new window.LightningFS("offlinepass-fs"), REPO_DIR);
+      const sealed = await sealStore(env, recipients);
+      if (!sealed.pat && pat) Object.assign(sealed, await sealPat(pat, recipients));
+      await saveStore(sealed);
+      store = sealed;
+      session = null; // the fresh store = the fresh session
+      log(`synced (rev ${out.rev}) — touch to open the sheet`);
+    });
     // THE LANDING: the sync leaves the Setup tab — the vault list is
     // the main view, and the fresh manifest needs its touch.
     showView(null);
     await openSheet();
     paintSetup(); // the PAT's state may have changed (the legacy's migration)
-    await releaseConnector();
   } catch (e) {
-    await releaseConnector();
     log("the sync failed: " + (e && e.message || e));
   }
 }
 
 
-/** THE VAULT WRITE (the one shape every mutation shares): the card →
- *  the repo file's decrypt (a push) → the caller's mutate (it may
- *  return a REPLACEMENT env — the union-merge's shape) → the
- *  re-encrypt/commit/push (the PAT unwrap = a push; the legacy
- *  storage token rides when no PAT is sealed) → the re-seal (no
- *  pushes — the public-key encrypts) → the store saved, the session's
- *  manifest patched in place (no extra touch), the connector
- *  released. Returns { env, out }. */
+/** THE VAULT WRITE (the one shape every mutation shares): the ENVELOPE
+ *  (the repo file's decrypt + the PAT's unwrap — one enable) → the
+ *  caller's mutate (it may return a REPLACEMENT env — the
+ *  union-merge's shape) → the re-encrypt/commit/push OUTSIDE the
+ *  envelope (the connector's free during the network) → the re-seal
+ *  (no pushes — the public-key encrypts) → the store saved, the
+ *  session's manifest patched in place (no extra touch). Returns
+ *  { env, out }. */
 async function vaultWrite(mutate) {
-  try {
-    const card = await ensureCard();
+  const { env: fresh, pat } = await withCard(async (card) => {
     log("Decrypting the vault (a touch)…");
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
     const { decryptWithCard } = await import("./card/decrypt.js");
     const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
-    const next = (await mutate(env)) || env;
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
     const pat = store.pat ? await unsealPat(store, card, log) : null;
-    const legacy = pat ? null
-      : ((await chrome.storage.local.get("token")).token || null);
-    const out = await persistEnvelope({ env: next, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url,
-      token: pat || legacy, onLog: log });
-    const sealed = await sealStore(next, recipients);
-    if (store.pat) Object.assign(sealed, { pat: store.pat });
-    else if (legacy) Object.assign(sealed, await sealPat(legacy, recipients));
-    await saveStore(sealed);
-    store = sealed;
-    refreshManifest(next);
-    return { env: next, out };
-  } finally {
-    await releaseConnector();
-  }
+    return { env, pat };
+  });
+  const next = (await mutate(fresh)) || fresh;
+  log("Re-encrypting + committing…");
+  const { persistEnvelope, recipientKeys } = await import("./git.js");
+  const fsp = new window.LightningFS("offlinepass-fs");
+  const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
+  const legacy = pat ? null
+    : ((await chrome.storage.local.get("token")).token || null);
+  const out = await persistEnvelope({ env: next, recipients,
+    httpUrl: (await chrome.storage.local.get("url")).url,
+    token: pat || legacy, onLog: log });
+  const sealed = await sealStore(next, recipients);
+  if (store.pat) Object.assign(sealed, { pat: store.pat });
+  else if (legacy) Object.assign(sealed, await sealPat(legacy, recipients));
+  await saveStore(sealed);
+  store = sealed;
+  refreshManifest(next);
+  return { env: next, out };
 }
 
 /** THE MANIFEST'S PATCH (the write's tail): the session's cached
@@ -561,7 +554,7 @@ function showView(id) {
 // surface's business; the paste mode reaches it via the mode bar's
 // Full tab).
 const PARKED = {
-  "releaserow": "setup_shared",
+  "logsrow": "setup_shared",
   "lnk_docs": "setup_shared",
   "dev": "setup_pastekeys",
   "devlist": "setup_pastekeys",
@@ -693,12 +686,14 @@ async function openDetail(entry) {
   dEls.d_totp.value = "";
   setPassVisible(false);
   showView("detail");
-  // THE SECRET HALF: one touch — the Android's gated key.
+  // THE SECRET HALF: one touch — the Android's gated key. THE ENVELOPE:
+  // the enable → the unwrap → the disable.
   try {
-    const card = await ensureCard();
-    session.setCard(card);
-    log("Touch the security key (the entry's secrets)…");
-    const sec = await session.secretFor(entry.uuid);
+    const sec = await withCard(async (card) => {
+      session.setCard(card);
+      log("Touch the security key (the entry's secrets)…");
+      return session.secretFor(entry.uuid);
+    });
     if (!sec) throw new Error("the entry's secret missing in the store");
     dEls.d_pass.value = sec.password || "";
     dEls.d_note.value = sec.note || "";
@@ -707,8 +702,6 @@ async function openDetail(entry) {
     log("the secrets revealed — they clear when the view closes");
   } catch (e) {
     log("the reveal failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
   }
 }
 
@@ -869,9 +862,10 @@ async function createAddAlias() {
       "item carries the app.simplelogin.io URL");
     btn.textContent = "Creating…";
     log("Decrypting the SimpleLogin key (a touch)…");
-    const card = await ensureCard();
-    session.setCard(card);
-    const slSec = await session.secretFor(slEntry.uuid);
+    const slSec = await withCard(async (card) => {
+      session.setCard(card);
+      return session.secretFor(slEntry.uuid);
+    });
     const apiKey = slSec?.password;
     if (!apiKey) throw new Error("the SimpleLogin key is blank");
     const { createSlChain } = await import("./lib/slchain.js");
@@ -882,7 +876,6 @@ async function createAddAlias() {
     log("the alias failed: " + (e && e.message || e));
   } finally {
     btn.textContent = "✨ SimpleLogin alias";
-    await releaseConnector();
   }
 }
 
@@ -1013,13 +1006,16 @@ async function renderExport() {
   if (!expPicked.size) return;
   try {
     const uuids = [...expPicked];
-    const card = await ensureCard();
-    log("Decrypting the vault (a touch)…");
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
+    // THE ENVELOPE: the decrypt's touch, then the connector's free for
+    // the QR render (the canvas loop's minutes — the card never held).
+    const env = await withCard(async (card) => {
+      log("Decrypting the vault (a touch)…");
+      const bytes = await new window.LightningFS("offlinepass-fs")
+        .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+      const { decryptWithCard } = await import("./card/decrypt.js");
+      const result = await decryptWithCard(bytes, card, log);
+      return JSON.parse(new TextDecoder().decode(result.data));
+    });
     const picked = window.LpListUI.pickForExport(env, uuids);
     if (!picked.length) {
       throw new Error("the selected entries vanished from the vault — sync first");
@@ -1038,8 +1034,6 @@ async function renderExport() {
     log(`the QRFT rendered: ${n} frame(s) — the phone's QRFT import picks it up`);
   } catch (e) {
     log("the export failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
   }
 }
 

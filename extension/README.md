@@ -92,6 +92,15 @@ The popup's views (each hides the list; the back returns to it). The
 sub-nav (**Vault | Setup**) rides the full mode only — the vault list is
 the main view; the Setup carries the administrative surface:
 
+**The card's lifecycle**: the Smart Card Connector app is DISABLED BY
+DEFAULT — enabled only around each actual card request (the
+enable → the ops → the disable envelope; the container's pcscd
+interleaves between any two requests) — and the card remembers its PIN
+verification across the envelopes (the PIN asks once per card-power
+session, never per request; the admin PIN is never requested — the
+card layer's APDU surface is pinned to the read/decrypt whitelist by
+test).
+
 - **The list** — the site-matched entries first, then all: the
   all-words search over name/username/email/URLs (the note is sealed —
   the search never touches the card), the persisted sort chip
@@ -142,9 +151,9 @@ the main view; the Setup carries the administrative surface:
     wire-format vectors — the extension vs the phone's protocol
     contract: the HKDF/ECDH/AES-GCM chain, the QRFT chunking, the PQ
     layer; no card needed) — it LIVES here (no parking; the paste mode
-    reaches it via the mode bar's Full tab) — plus the release-card
-    toggle and the logs, the paste mode's bottom rows that PARK here
-    while the full mode is active (the same nodes, one wiring).
+    reaches it via the mode bar's Full tab) — plus the logs, the paste
+    mode's bottom rows that PARK here while the full mode is active
+    (the same nodes, one wiring).
   - *The vault's data*: the **Export…** (the QRFT picker for the
     phone) and the **Import…** (the Proton/Google CSV or the phone's
     QRFT) — the administrative moves, reached from here; the views

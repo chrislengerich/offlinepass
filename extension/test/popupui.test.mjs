@@ -56,7 +56,7 @@ test("the device rows park into the Setup's paste-keys section", () => {
   const full = ext("popupfull.js");
   const m = full.match(/const PARKED = \{([^}]*)\}/);
   assert.ok(m, "the parking map exists");
-  for (const pair of ['"releaserow": "setup_shared"', '"lnk_docs": "setup_shared"',
+  for (const pair of ['"logsrow": "setup_shared"', '"lnk_docs": "setup_shared"',
     '"dev": "setup_pastekeys"', '"devlist": "setup_pastekeys"']) {
     assert.ok(m[1].includes(pair), "the parking map names " + pair);
   }
@@ -141,7 +141,7 @@ test("the self-test LIVES in Setup (no parking); the parked rows stay shared", (
   const full = ext("popupfull.js");
   assert.ok(!full.includes('["btn_test"'),
     "the self-test must not ride the parking list — it lives in the Setup");
-  for (const id of ["releaserow", "lnk_docs"]) {
+  for (const id of ["logsrow", "lnk_docs"]) {
     assert.ok(full.includes('"' + id + '"'),
       "the still-shared #" + id + " keeps its parking");
   }
@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 12,
+  assert.ok(minor > 1 || patch >= 13,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -334,6 +334,8 @@ test("the disable VERIFIES and RETRIES (the inconsistent-release's fix)", () => 
   // THE MEASURED: the single setEnabled landed only when the
   // Connector's own worker idled — the live SCard session the popup's
   // sheet left open deferred the disable, a coin flip at exit time.
+  // THE SETTING'S GATE REMOVED (the envelope made it moot): the
+  // release ALWAYS disables now.
   const bg = readFileSync(path.join(here, "../bg.js"), "utf8");
   const fn = bg.match(/async function disableConnectorWithRetry\(\) \{([\s\S]*?)\n\}/);
   assert.ok(fn, "the verify-then-retry disable exists");
@@ -343,8 +345,12 @@ test("the disable VERIFIES and RETRIES (the inconsistent-release's fix)", () => 
     "the retry waits (600ms — the app's idle window)");
   assert.ok(fn[1].includes("released ✓") && fn[1].includes("THE RELEASE EXHAUSTED"),
     "the diag names both outcomes — the console shows what the app did");
-  assert.ok(bg.includes("disableConnectorWithRetry().then((r) => ({ ok: true, ...r }))"),
-    "releaseCard carries the retry's result (the message path + the ledger's both)");
+  assert.ok(!bg.includes("autoReleaseCard"),
+    "the release-toggle's setting is GONE (the envelope made the gate moot)");
+  assert.ok(!bg.includes("import("),
+    "no dynamic import in the worker (the measured ban)");
+  assert.ok(bg.includes('msg.type === "release-card"'),
+    "the dying page's message path stays (the safety net)");
 });
 
 test("the worker bans the dynamic import (the release's fatal throw)", () => {
@@ -378,4 +384,29 @@ test("the Setup's SimpleLogin section: the state line, the a/b/c hint, the Link/
     "the a/b/c hint links the API key's dashboard page");
   assert.ok(ext("popupfull.js").includes('slEntry ? "Relink SimpleLogin"'),
     "the button's label flips with the linked state (the Android's Link/Relink)");
+});
+
+test("THE CONNECTOR'S ENVELOPE (the user's design: the default DISABLED)", () => {
+  // The enable ONLY around the card requests; the disable UNCONDITIONAL
+  // (even on the callback's throw); the exit's release = the safety net.
+  const transport = readFileSync(path.join(here, "../card/transport.js"), "utf8");
+  const env = transport.match(/export async function withConnector\(fn, log = \(\) => \{\}\) \{([\s\S]*?)\n\}/);
+  assert.ok(env, "withConnector exists in the transport layer");
+  assert.ok(env[1].includes("connectorEnabled()"),
+    "the enable only when actually disabled");
+  assert.ok(env[1].includes("connectorAvailable()"),
+    "the readiness probe guards the listener's startup race");
+  const finallyIdx = env[1].indexOf("finally");
+  assert.ok(finallyIdx > -1 && env[1].indexOf("setConnectorEnabled(false)", finallyIdx) > -1,
+    "the disable rides the finally — unconditional");
+  assert.ok(env[1].includes("await fn(await openTransport(log))"),
+    "the callback receives the opened transport");
+  // The popup's flows ride the envelope; the per-flow releases are GONE.
+  const full = ext("popupfull.js");
+  assert.ok(full.includes("async function withCard(fn)"),
+    "the popup's withCard wraps the connector's envelope");
+  assert.ok(!full.includes("releaseConnector") && !full.includes("ensureCard"),
+    "the per-flow ensure/release pair is GONE (the envelope owns the lifecycle)");
+  assert.ok(!full.includes("autoReleaseCard"),
+    "the toggle's setting left the popup too");
 });

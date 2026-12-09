@@ -262,3 +262,11 @@ the card's LED; the status line narrates each one.
       with a second key updates the SAME item (the uuid reused, no
       duplicate); the Add Entry's ✨ link appears after the link +
       the sync-less reopen
+- [ ] THE ENVELOPE'S LIFECYCLE: the Connector app is DISABLED between
+      EVERY card request (even with the popup open — check the app's
+      state while the popup idles); the PIN asks ONCE per card-power
+      session (the detail's reveal, then the save, then the export —
+      the SECOND+ ops never re-ask while the key stays plugged); the
+      ADMIN PIN is NEVER requested (the APDU whitelist's pin)
+- [ ] THE TOGGLE'S REMOVAL: the "Release card on exit" checkbox is
+      GONE (the envelope made it moot) — the Logs button remains

@@ -56,17 +56,13 @@ chrome.runtime.onInstalled.addListener(() => {
 let opening = false;
 const EXT_PAGES = new Set(["popup.html", "onboard.html", "app.html", "scan.html"]);
 
-// THE CARD'S RELEASE (the shared gate): the setting's off = no release
-// (the Connector stays held); the default = the Connector app disabled
-// — the CCID interface free for the container's pcscd. BOTH exit paths
-// call it: the dying page's visibilitychange message AND the ledger's
-// onRemoved (the deterministic one — the worker knows the surface's
-// death without racing the dying page's messaging).
+// THE CARD'S RELEASE (the deterministic safety net): the ENVELOPE
+// (withConnector) disables the Connector around EVERY request — this
+// runs only when a surface's death races a missed envelope (or the
+// ledger's stale edge): verify-then-retry, every attempt in the diag.
+// THE SETTING'S GATE REMOVED (the envelope made it moot).
 function releaseCard() {
-  return chrome.storage.local.get("autoReleaseCard").then((store) => {
-    if (store.autoReleaseCard === false) return { ok: true, skipped: true };
-    return disableConnectorWithRetry().then((r) => ({ ok: true, ...r }));
-  });
+  return disableConnectorWithRetry();
 }
 
 /** THE INCONSISTENCY'S FIX (the user's report: the disable lands only

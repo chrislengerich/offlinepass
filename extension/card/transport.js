@@ -74,3 +74,33 @@ export async function openTransport(log = () => {}) {
     "desktop Chrome) or install the Smart Card Connector app and plug " +
     "the key (ChromeOS)");
 }
+
+/** THE CONNECTOR SESSION'S ENVELOPE (the user's design: the Connector
+ *  app DISABLED BY DEFAULT — even with the popup open — enabled ONLY
+ *  around the actual card requests, disabled immediately after; the
+ *  container's pcscd interleaves between ANY two requests). The
+ *  openTransport's own enable rides inside (the idempotent); the
+ *  finally's disable is UNCONDITIONAL — even when the callback throws
+ *  (the release's consistency was the measured gap). The CARD's state
+ *  (the PW1's verify) lives on the card hardware and survives the
+ *  app's restarts — the PIN asks once per card-power-session, never
+ *  per envelope (the lazy verify in decrypt.js). */
+export async function withConnector(fn, log = () => {}) {
+  const { setConnectorEnabled, connectorEnabled } =
+    await import("./transport-connector.js");
+  try {
+    if (!(await connectorEnabled())) {
+      await setConnectorEnabled(true);
+      // THE READINESS GUARD: the Connector's listener startup races the
+      // first APDU (the measured "Receiving end does not exist" at
+      // open) — the existing probe, retried short.
+      for (let i = 0; i < 3 && !(await connectorAvailable()); i++) {
+        log("the Connector's listener not answering yet — waiting…");
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+    return await fn(await openTransport(log));
+  } finally {
+    await setConnectorEnabled(false);
+  }
+}

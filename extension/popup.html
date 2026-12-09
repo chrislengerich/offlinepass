@@ -59,9 +59,8 @@
     .hint { font-size: 0.72rem; color: #8b93a3; margin-bottom: 8px; }
     /* THE RELEASE TOGGLE: the card's CCID interface's arbitration with
        the Linux container's pcscd — the default = on. */
-    #releaserow { display: flex; align-items: center; gap: 6px;
+    #logsrow { display: flex; align-items: center; gap: 6px;
                   font-size: 0.72rem; color: #bbb; margin-bottom: 10px; }
-    #chk_release { margin: 0; width: auto; }
   </style>
 </head>
 <body>
@@ -238,10 +237,8 @@
     </div>
   </section>
   <button id="btn_scan" class="pasteonly">Scan a paste (auto-fill)</button>
-  <div id="releaserow">
-    <input type="checkbox" id="chk_release" />
-    <label for="chk_release" title="Disables the Smart Card Connector when the popup exits, freeing the card for the Linux container's gpg/pcscd.">Release card on exit</label>
-    <button id="btn_logs" class="secondary" style="width:auto;margin:0;margin-left:auto;padding:2px 8px;font-size:0.7rem;"
+  <div id="logsrow">
+    <button id="btn_logs" class="secondary" style="width:auto;margin:0;padding:2px 8px;font-size:0.7rem;"
       title="Downloads this session's full log (the status lines, the sync narration, the APDU diagnostics — the PIN redacted).">Logs</button>
   </div>
   <div id="msg"></div>
