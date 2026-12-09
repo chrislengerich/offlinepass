@@ -1,13 +1,17 @@
-// Toolbar click → the MODE decides the destination (lib/route.js — the
-// T8 matrix pins it). The DEFAULT = paste: a paired key goes straight
-// to the scan window (the fill target = the tab that was active at
-// click time); an unpaired key goes straight to pairing. FULL mode = the
-// vault surface (popup.html) — the entries matched to the tab's site,
-// the touch decrypts on pick. Everything else (the mode toggle, the
-// menu, self-test, forget) is reachable from the popup / the scan
-// window's menu link. The activeTab grant is issued BY this click for
-// the active tab — the extension never touches a site without it.
-import { routePage } from "./lib/route.js";
+// Toolbar click → open or focus THE surface (lib/route.js — the T8
+// matrix decides the destination ONLY when none is open). THE MEASURED
+// BUG (the recreate): the old single-instance scan matched the open
+// surface by tab.url, but without the tabs permission the populated
+// tabs' url is UNDEFINED — the scan never matched and every click
+// recreated the window. The fix = the tracked window id in
+// storage.session (the worker's cold-starts survive it; the browser's
+// death clears it; no new permissions), the focus with the minimized
+// restore, and the populate scan demoted to the fallback. The click's
+// rule: ANY open extension surface comes to the top — the navigation
+// happens inside it (the popup's mode bar, the scan window's cards).
+// The activeTab grant is issued BY this click for the active tab — the
+// extension never touches a site without it.
+import { routePage, focusSurface, SURFACE_KEY } from "./lib/route.js";
 
 // THE SINGLE-INSTANCE + THE IN-FLIGHT LOCK: the toolbar click opens one
 // extension surface — no accumulation, no double-spawn.
@@ -53,11 +57,23 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (opening) return; // the double-dispatch's drop — before any create
   opening = true;
   try {
+    // THE TRACKED SURFACE FIRST: the id survives the worker's
+    // cold-starts (storage.session); the focus restores a minimized
+    // window (the state first, then the focus).
+    const { [SURFACE_KEY]: surface } = await chrome.storage.session.get(SURFACE_KEY);
+    if (surface && surface.id != null) {
+      if (await focusSurface(chrome.windows, surface.id) === "focused") return;
+      await chrome.storage.session.remove(SURFACE_KEY); // the stale id
+    }
+
+    // THE FALLBACK SCAN: the urls are visible only for the granted tab
+    // (no tabs permission) — a weak net for the untracked edge cases.
     const existing = await chrome.windows.getAll({ populate: true });
-    const surface = existing.find((w) => (w.tabs || []).some((t) =>
+    const found = existing.find((w) => (w.tabs || []).some((t) =>
       t.url && EXT_PAGES.has(new URL(t.url).pathname.slice(1))));
-    if (surface) {
-      await chrome.windows.update(surface.id, { focused: true });
+    if (found) {
+      await focusSurface(chrome.windows, found.id);
+      await chrome.storage.session.set({ [SURFACE_KEY]: { id: found.id, page: null } });
       return;
     }
 
@@ -68,13 +84,17 @@ chrome.action.onClicked.addListener(async (tab) => {
     // THE CREATE IS AWAITED: the lock must hold until the window exists
     // (a fire-and-forget create would release the lock while the window
     // is still unreal — the second dispatch's scan would see nothing).
-    await chrome.windows.create({
+    const created = await chrome.windows.create({
       url: chrome.runtime.getURL(page) + q,
       type: "popup",
       width: 560,
       height: page === "popup.html" ? 720 : (paired ? 720 : 800),
       focused: true,
     });
+    // THE TRACKING: the created window's id — the next click focuses.
+    if (created && created.id != null) {
+      await chrome.storage.session.set({ [SURFACE_KEY]: { id: created.id, page } });
+    }
   } finally {
     opening = false;
   }

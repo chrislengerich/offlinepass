@@ -10,11 +10,20 @@ const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
 // Menu link → the popup page (pair another key / self-test / forget),
 // passing the original fill target through so the popup's windows keep
-// targeting the right tab.
-document.getElementById("btn_menu").addEventListener("click", (e) => {
+// targeting the right tab. THE SINGLE-INSTANCE: an open popup surface
+// FOCUSES (the tracked id — no second popup window); the create only
+// when none is (the camera window is replaced by the menu either way).
+document.getElementById("btn_menu").addEventListener("click", async (e) => {
   e.preventDefault();
   const q = targetTabId != null ? "?tab=" + targetTabId : "";
-  chrome.windows.create({ url: "popup.html" + q, type: "popup", width: 320, height: 460, focused: true });
+  const create = () => chrome.windows.create({ url: "popup.html" + q,
+    type: "popup", width: 320, height: 460, focused: true });
+  try {
+    const { focusOrOpenSurface } = await import("./lib/route.js");
+    await focusOrOpenSurface(chrome, "popup.html", create);
+  } catch (err) {
+    create(); // the storage's seam broke — the create still serves
+  }
   window.close(); // the camera window is replaced by the menu
 });
 
