@@ -16,38 +16,73 @@ let mode = "paste";
 const urlTab = new URLSearchParams(location.search).get("tab");
 const fixedTabId = urlTab != null ? parseInt(urlTab, 10) : null;
 
+// THE MODES SEPARATED: each mode's surface carries ONLY its own
+// furniture — the full mode's vault view shows nothing of the paste
+// flow (the device list, the scan, the pairing), the paste mode's
+// scan-first view shows nothing of the vault. The shared rows (the
+// self-test, the card release, the docs link) stay in both.
 function applyMode() {
   document.getElementById("mode_paste").classList.toggle("on", mode === "paste");
   document.getElementById("mode_full").classList.toggle("on", mode === "full");
+  // THE FULL MODE'S SUB-NAV: the Vault | Setup tabs ride the full mode
+  // only (the paste mode's surface has no administration).
+  document.getElementById("fulltabs").classList.toggle("hidden", mode !== "full");
   const vault = document.getElementById("vault");
   const scan = document.getElementById("btn_scan");
   const pairbtns = document.getElementById("pairbtns");
+  const pasteOnly = document.querySelectorAll(".pasteonly");
   if (mode === "full") {
+    document.body.classList.add("fullmode");
     vault.classList.remove("hidden");
-    scan.classList.add("secondary");
+    scan.classList.add("hidden");
     pairbtns.classList.add("hidden");
+    pasteOnly.forEach((el) => el.classList.add("hidden"));
   } else {
+    document.body.classList.remove("fullmode");
+    pasteOnly.forEach((el) => el.classList.remove("hidden"));
     vault.classList.add("hidden");
+    scan.classList.remove("hidden");
     scan.classList.remove("secondary");
-    // THE UNPAIRED PASTE = THE STATE 0: both pairing paths shown — the
-    // scan of the phone's existing record (the restore) or the new-key
-    // pairing (the credential creation + the phone's scan of the QR).
-    LpStore.devices().then((devices) => {
-      pairbtns.classList.toggle("hidden", devices.length > 0);
-    });
+    // THE PAIRING ALWAYS OFFERED: the paste keys block IS the paste
+    // mode's pairing surface — the paired status + the rows with the
+    // Forget above, the two actions below (the new key, the restore) —
+    // the Android's Setup → Paste devices shape, in the paste mode's
+    // home. The unpaired first run uses the same two; nothing hides
+    // once a key pairs.
   }
+  // THE SEAM'S SIGNAL: the full-mode module closes its views on the
+  // switch (the editor's plaintext dies with them) and parks/unparks
+  // the shared card rows (the Setup tab hosts them in the full mode) —
+  // one-directional, the event carries the mode.
+  window.dispatchEvent(new CustomEvent("lp-mode-change", { detail: { mode } }));
 }
 
-document.getElementById("mode_paste").addEventListener("click", async () => {
-  mode = "paste";
-  await chrome.storage.local.set({ mode });
-  applyMode();
-});
-document.getElementById("mode_full").addEventListener("click", async () => {
-  mode = "full";
-  await chrome.storage.local.set({ mode });
-  applyMode();
-});
+// THE MODE'S SINGLE WRITE PATH: the bar's tabs and the full mode's
+// "Open the paste mode" action (the lp-set-mode event) both land here —
+// the persist + the apply, one place.
+function setMode(next) {
+  mode = next;
+  chrome.storage.local.set({ mode }).then(applyMode);
+  // THE WINDOW'S FIT (the measured: the scan's menu opens the popup at
+  // 320×460 — the full mode's 536px vault clipped inside it): the
+  // window adapts per mode — the paste's compact pairing surface vs
+  // the full's vault width. The popup-type windows only (the
+  // normal-type onboard page carries its own size).
+  chrome.windows.getCurrent((w) => {
+    if (!w || w.type !== "popup") return;
+    const size = next === "full" ? { width: 560, height: 720 }
+      : { width: 320, height: 600 };
+    chrome.windows.update(w.id, size).catch(() => {});
+  });
+}
+document.getElementById("mode_paste").addEventListener("click", () => setMode("paste"));
+document.getElementById("mode_full").addEventListener("click", () => setMode("full"));
+// THE SEAM'S RETURN PATH: the full mode's Setup (the paste keys) asks
+// for the paste surface — the event carries the mode, popup.js applies
+// (the one-directional seam: the full module never touches the mode
+// directly).
+window.addEventListener("lp-set-mode",
+  (e) => setMode(e.detail?.mode === "full" ? "full" : "paste"));
 
 chrome.storage.local.get("mode", (v) => {
   mode = v.mode === "full" ? "full" : "paste"; // the default = paste
@@ -62,10 +97,21 @@ function openWindow(page) {
   const resolveTab = urlTab != null
     ? Promise.resolve({ id: parseInt(urlTab, 10) })
     : new Promise((res) => chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => res(tabs && tabs[0] ? tabs[0] : {})));
-  resolveTab.then((t) => {
+  resolveTab.then(async (t) => {
     const tabId = t && t.id != null ? t.id : null;
     const url = page + (tabId != null ? "?tab=" + tabId : "");
-    chrome.windows.create({ url, type: "popup", width: 560, height: 720, focused: true });
+    // THE LEDGER: the created surface window joins it BEFORE this
+    // popup closes — the untracked scan window was the recreate bug's
+    // hole (the slot pointed at the dead popup while the scan sat
+    // open, so every toolbar click spawned a fresh window).
+    try {
+      const { trackSurface } = await import("./lib/route.js");
+      const created = await chrome.windows.create({ url, type: "popup",
+        width: 560, height: 720, focused: true });
+      await trackSurface(chrome, created, page);
+    } catch (e) {
+      chrome.windows.create({ url, type: "popup", width: 560, height: 720, focused: true });
+    }
     window.close();
   });
 }
@@ -141,12 +187,15 @@ document.getElementById("lnk_docs").addEventListener("click", (e) => { e.prevent
 async function renderDevices() {
   const list = await LpStore.devices();
   devList.textContent = "";
+  // THE CLASSLIST ONLY: the className assignment WIPED the whole class
+  // string — the pasteonly/hidden classes the mode switch had applied
+  // died with it (the measured: the device row reappeared in the full
+  // mode the moment this render ran). The state classes survive.
+  devBox.classList.toggle("none", !list.length);
   if (!list.length) {
-    devBox.className = "dev none";
     devBox.textContent = "No security key paired yet.";
     return;
   }
-  devBox.className = "dev";
   devBox.textContent = list.length + " key" + (list.length === 1 ? "" : "s") + " paired:";
   list.forEach((d) => {
     const row = document.createElement("div");

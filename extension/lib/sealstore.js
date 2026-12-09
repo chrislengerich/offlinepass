@@ -48,6 +48,10 @@ export function splitItem(raw) {
       email: content.itemEmail ?? "",
       urls: Array.isArray(content.urls) ? content.urls : [],
       modifyTime: content.modifyTime ?? 0,
+      // THE TOTP MARKER (the Android's ⏱): the boolean rides the PUBLIC
+      // metadata — the presence, never the secret — so the list shows
+      // the marker (and the detail's live code) with zero card ops.
+      totp: !!content.totpUri,
     },
     secret: {
       password: content.password ?? "",
@@ -70,6 +74,17 @@ async function sealJson(obj, recipients) {
 async function unsealJson(b64, card, log) {
   const result = await decryptWithCard(fromB64(b64), card, log);
   return JSON.parse(new TextDecoder().decode(result.data));
+}
+
+/** THE MANIFEST'S SOURCE (the refresh's core, extracted from the
+ *  popup): the decrypted envelope → the metadata metas (the tombstones
+ *  filtered, the splitItem's public half). The popup's refreshManifest
+ *  writes this into the session's cache; the tests pin the filter. */
+export function manifestFromEnv(env) {
+  const deleted = env?.deletedItemUuids || [];
+  return (env?.vaults?.local?.items || [])
+    .filter((it) => !deleted.includes(it.data?.metadata?.itemUuid))
+    .map((it) => splitItem(it).meta);
 }
 
 /** The re-seal: the decrypted vault (the parsed envelope) → the store

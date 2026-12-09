@@ -15,8 +15,11 @@
  * storage token into the sealed PAT.
  */
 import { loadStore, saveStore, sealStore, sealPat,
-  unsealManifest, unsealSecret, unsealPat } from "./lib/sealstore.js";
+  unsealManifest, unsealSecret, unsealPat,
+  manifestFromEnv, STORE_KEY } from "./lib/sealstore.js";
 import { createSession } from "./lib/sealsession.js";
+import { findUpsertTarget, applyEdits, newLoginItem,
+  findSimpleLoginEntry, findSimpleLoginRawItem } from "./vault.js";
 
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
 // verification (the card remembers it per plug-session) — the prompt =
@@ -55,17 +58,9 @@ setTouchPrompt((on) => {
   } else if (!on && el) el.remove();
 });
 
-// THE SETTING'S TOGGLE: the storage's autoReleaseCard (the default on
-// = the undefined); the worker reads it at the release-time.
-{
-  const chk = document.getElementById("chk_release");
-  chrome.storage.local.get("autoReleaseCard", (v) => {
-    chk.checked = v.autoReleaseCard !== false;
-  });
-  chk.addEventListener("change", () => {
-    chrome.storage.local.set({ autoReleaseCard: chk.checked });
-  });
-}
+// (THE SETTING'S TOGGLE REMOVED — the user's call: the envelope design
+// disables the Connector around EVERY request, so the exit's release
+// is a safety net with nothing to configure.)
 setPinPrompt(async (attempt) => {
   // THE MASKED MODAL: the window.prompt shows the typed text in the
   // clear (the measured complaint) — the overlay with the type=
@@ -174,24 +169,22 @@ function downloadLogs() {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-/** The card acquisition (the app.js pattern): the paired device or the
- *  WebUSB request prompt. */
-async function ensureCard() {
-  // THE LIFECYCLE TOGGLE: the Connector enabled for the card ops'
-  // duration, disabled at each flow's end — the CCID released for the
-  // Linux container's pcscd between uses (the dual-use arbitration).
-  const { setConnectorEnabled } = await import("./card/transport-connector.js");
-  await setConnectorEnabled(true);
-  const { OpenPgpCard } = await import("./card/openpgp.js");
-  const card = await OpenPgpCard.open(log);
-  await card.select();
-  return card;
-}
-async function releaseConnector() {
-  try {
-    const { setConnectorEnabled } = await import("./card/transport-connector.js");
-    await setConnectorEnabled(false);
-  } catch (e) { /* the best-effort release */ }
+/** THE CARD REQUEST ENVELOPE (the user's design: the Connector app
+ *  DISABLED BY DEFAULT — even with the popup open — enabled ONLY
+ *  around the actual card requests, disabled immediately after; the
+ *  container's pcscd interleaves between ANY two requests). The card
+ *  remembers its PW1 verification ACROSS the envelopes (the card
+ *  hardware's state — the lazy verify in decrypt.js) — the PIN asks
+ *  once per card-power-session, never per request. The exit's
+ *  releaseCard (the ledger's onRemoved) = the idempotent safety net. */
+async function withCard(fn) {
+  const { withConnector } = await import("./card/transport.js");
+  return withConnector(async (transport) => {
+    const { OpenPgpCard } = await import("./card/openpgp.js");
+    const card = new OpenPgpCard(transport);
+    await card.select();
+    return fn(card);
+  }, log);
 }
 
 async function pageHostOf() {
@@ -202,84 +195,41 @@ async function pageHostOf() {
   } catch (e) { return null; }
 }
 
+/** THE ONBOARD'S SPAWN (the ledger-tracked): the guided-setup window
+ *  joins the surfaces ledger so the toolbar SURFACES it instead of
+ *  spawning another window over it. */
+async function openOnboard() {
+  const q = tabId != null ? "?tab=" + tabId : "";
+  const create = () => chrome.windows.create({ url: "onboard.html" + q,
+    type: "normal", width: 560, height: 800, focused: true });
+  try {
+    const { trackSurface } = await import("./lib/route.js");
+    const created = await create();
+    await trackSurface(chrome, created, "onboard.html");
+  } catch (e) {
+    create(); // the storage seam broke — the spawn still serves
+  }
+}
+
 /** The setup gate: no sealed store AND no repo config = the first run —
  *  the GUIDED onboarding (the Android GetStarted's shape: the repo →
- *  the key → the sync+seal), not the app page's power surface. */
+ *  the key → the sync+seal), not the app page's power surface. The
+ *  paste-dependent conversion paths are GONE (the modes separated):
+ *  the full mode sets up on its own — the repo + the key + the sync —
+ *  and a paste-mode user migrating here runs the same guided flow
+ *  (the phone's config paste no longer bridges; the scan window's
+ *  bootstrap handler stays for the paste mode but nothing in the full
+ *  mode opens it). */
 async function gateOrRun() {
   store = await loadStore();
   const { url, token } = await chrome.storage.local.get(["url", "token"]);
   if (!store && !(url && token)) {
-    // THE STATE MACHINE: the state 0 (nothing) / the state 1 (the paste
-    // paired) / the bootstrapped (the config received from the phone).
-    const { devices, bootstrapUrl, bootstrapPat } = await chrome.storage.local
-      .get(["devices", "bootstrapUrl", "bootstrapPat"]);
-    const pastePaired = Array.isArray(devices) && devices.length > 0;
-    // THE BOOTSTRAPPED CONFIG = THE AUTO-SETUP (no user input — the
-    // card touches only: the vault decrypt + the re-seal).
-    if (bootstrapUrl && bootstrapPat) {
-      vaultHead.textContent = "Converting to full mode (the auto-setup):";
-      const btn = document.createElement("button");
-      btn.textContent = "Sync + seal (touch the key when asked)";
-      btn.onclick = async () => {
-        btn.disabled = true;
-        try {
-          const card = await ensureCard();
-          log("Syncing the bootstrapped repo (the touches)…");
-          const { syncVault } = await import("./git.js");
-          const out = await syncVault({ httpUrl: bootstrapUrl, token: bootstrapPat,
-            card, onLog: log });
-          const bytes = await new window.LightningFS("offlinepass-fs")
-            .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-          log("Decrypting for the re-seal (a touch)…");
-          const { decryptWithCard } = await import("./card/decrypt.js");
-          const result = await decryptWithCard(bytes, card, log);
-          const env = JSON.parse(new TextDecoder().decode(result.data));
-          log("Re-sealing per item…");
-          const { recipientKeys } = await import("./git.js");
-          const fsp = new window.LightningFS("offlinepass-fs");
-          const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-          const sealed = await sealStore(env, recipients);
-          Object.assign(sealed, await sealPat(bootstrapPat, recipients));
-          await saveStore(sealed);
-          store = sealed;
-          await chrome.storage.local.remove(["bootstrapUrl", "bootstrapPat"]);
-          log(`Full mode ready (rev ${out.rev}).`, true);
-          await openSheet();
-        } catch (err) {
-          log("The conversion failed: " + (err && err.message || err));
-          btn.disabled = false;
-        }
-      };
-      vaultList.textContent = "";
-      vaultList.append(btn);
-      return false;
-    }
-    // THE STATE 1 (the paste paired, nothing bootstrapped): the phone
-    // sends the config paste — the instruction + the scan.
-    if (pastePaired) {
-      vaultHead.textContent = "Convert to full mode from the paste setup:";
-      vaultList.textContent = "";
-      const btn = document.createElement("button");
-      btn.textContent = "Receive the bootstrap from the phone";
-      btn.onclick = () => {
-        const q = tabId != null ? "?tab=" + tabId + "&" : "?";
-        chrome.windows.create({ url: "scan.html" + q + "expect=bootstrap",
-          type: "popup", width: 560, height: 720, focused: true });
-        window.close();
-      };
-      vaultList.append(btn);
-      log("On the phone: the repo-config item → send it to this " +
-        "computer (the paste flow) — the full mode configures itself.");
-      return false;
-    }
     // THE STATE 0: the guided onboarding (the manual repo+PAT path).
     vaultHead.textContent = "Full mode — needs its first setup:";
     const btn = document.createElement("button");
     btn.textContent = "Set up full mode (the guided flow)";
-    btn.onclick = () => {
-      const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "onboard.html" + q, type: "normal",
-        width: 560, height: 800, focused: true });
+    btn.onclick = async () => {
+      await openOnboard();
       window.close();
     };
     vaultList.textContent = "";
@@ -295,10 +245,8 @@ async function gateOrRun() {
     vaultHead.textContent = "Full mode — the repo exists, the store doesn't:";
     const btn = document.createElement("button");
     btn.textContent = "Finish the setup (the guided flow)";
-    btn.onclick = () => {
-      const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "onboard.html" + q, type: "normal",
-        width: 560, height: 800, focused: true });
+    btn.onclick = async () => {
+      await openOnboard();
       window.close();
     };
     vaultList.textContent = "";
@@ -312,39 +260,48 @@ async function gateOrRun() {
 /** PUSH 1: the manifest decrypt (once per popup) + the site-filtered
  *  render. The touch prompt = this call. */
 async function openSheet() {
-  const card = await ensureCard();
-  log("Touch the security key (the vault manifest)…");
-  session = createSession(store, card, log);
-  const manifest = await session.ensureManifest();
+  session = await withCard(async (card) => {
+    log("Touch the security key (the vault manifest)…");
+    const s = createSession(store, card, log);
+    await s.ensureManifest();
+    return s;
+  });
   pageHost = await pageHostOf();
-  log(`the manifest: ${manifest.length} entries`);
+  log(`the manifest: ${session.manifest.length} entries`);
   renderList();
   // THE SEARCH: the stub-content filter (the name/username/urls — the
   // Android's rule; the full content = the per-item unlock). The
   // re-render runs off the session-cached manifest — zero card ops.
+  // THE ONCE GUARD: syncNow's openSheet re-runs here — a second
+  // listener would render N times per keystroke.
   const search = document.getElementById("vaultsearch");
-  search.addEventListener("input", () => renderList(search.value));
+  if (!search.dataset.bound) {
+    search.dataset.bound = "1";
+    search.addEventListener("input", () => renderList(search.value));
+  }
 }
 
 /** THE LIST'S RENDER: the site-ranked, filtered, count-headed — the
- *  extracted from openSheet so the search re-renders without the card.
- *  [query] = the case-insensitive substring over name/username/urls. */
+ *  rules live in lib/listui.js (the pure, the tested): the all-words
+ *  search (the name/username/email/urls — the note is sealed, the
+ *  search stays metadata-only), the site-match-first when a host is
+ *  captured and the query empty, the name ascending, the modified
+ *  tiebreak on the chip's ask. The re-render runs off the session-
+ *  cached manifest — zero card ops. */
+let sortByModified = false;
+
 function renderList(query = "") {
-  const q = (query || "").trim().toLowerCase();
-  const manifest = session ? session.manifest : [];
-  const ranked = manifest
-    .filter((entry) => !q ||
-      [entry.name, entry.username, ...(entry.urls || [])]
-        .some((s) => String(s || "").toLowerCase().includes(q)))
-    .map((entry) => ({ entry, hit: pageHost && !q
-      ? window.LpMatch.rank(entry, pageHost) : 0 }))
-    .sort((a, b) => (b.hit - a.hit) ||
-      (b.entry.modifyTime - a.entry.modifyTime) ||
-      a.entry.name.localeCompare(b.entry.name));
+  // THE NULL-MANIFEST GUARD: the session exists BEFORE its manifest —
+  // createSession's cache stays null until the ensureManifest touch
+  // settles; any renderList in that window (the Vault tab's click, the
+  // showView's return) must see an empty list, not null.length.
+  const manifest = session?.manifest || [];
+  const rows = window.LpListUI.order(manifest,
+    { query, pageHost, sortByModified, match: window.LpMatch });
 
   vaultList.textContent = "";
   let inMatched = false;
-  for (const { entry, hit } of ranked) {
+  for (const { entry, hit } of rows) {
     if (hit && !inMatched) {
       const section = document.createElement("div");
       section.className = "sechead";
@@ -364,46 +321,73 @@ function renderList(query = "") {
     const row = document.createElement("button");
     row.className = "secondary";
     row.style.cssText = "flex:1;margin:0;text-align:left;";
-    row.textContent = entry.name + (entry.username ? " — " + entry.username : "");
+    // THE TWO-LINE ROW: the name — identity on the first, the modified
+    // stamp + the ⏱ marker (the PUBLIC boolean — never the URI) on the
+    // second — the Android's supporting text.
+    const line1 = document.createElement("div");
+    line1.textContent = entry.name + (entry.username ? " — " + entry.username : "");
+    const line2 = document.createElement("div");
+    line2.style.cssText = "font-size:0.68rem;color:#8b93a3;font-weight:normal;";
+    const stamp = window.LpListUI.modifiedText(entry.modifyTime);
+    line2.textContent = (stamp ? "Modified " + stamp : "") +
+      (entry.totp ? (stamp ? "  ·  ⏱" : "⏱") : "");
+    row.append(line1, line2);
     row.onclick = () => pick(entry);
     const editBtn = document.createElement("button");
     editBtn.className = "secondary";
     editBtn.style.cssText = "width:34px;margin:0;padding:6px 0;";
-    editBtn.title = "Update the password";
+    editBtn.title = "Details";
     editBtn.textContent = "✎";
-    editBtn.onclick = () => updatePassword(entry);
-    const delBtn = document.createElement("button");
-    delBtn.className = "secondary";
-    delBtn.style.cssText = "width:34px;margin:0;padding:6px 0;";
-    delBtn.title = "Delete the entry";
-    delBtn.textContent = "🗑";
-    delBtn.onclick = () => deleteEntry(entry);
-    rowWrap.append(row, editBtn, delBtn);
+    editBtn.onclick = () => openDetail(entry);
+    rowWrap.append(row, editBtn);
     vaultList.append(rowWrap);
   }
-  if (!ranked.length) {
+  if (!rows.length) {
     const none = document.createElement("div");
     none.className = "sechead";
-    none.textContent = q ? `No entries match "${query.trim()}".` : "The vault is empty.";
+    none.textContent = query.trim() ? `No entries match "${query.trim()}".`
+      : "The vault is empty.";
     vaultList.append(none);
   }
-  const n = session ? session.manifest.length : 0;
-  vaultHead.textContent = (q ? `Matches (${ranked.length})` :
+  const n = manifest.length;
+  vaultHead.textContent = (query.trim() ? `Matches (${rows.length})` :
     (pageHost ? `The vault for ${pageHost}` : "The vault")) +
     ` — ${n} entries:`;
+}
+
+// THE SORT CHIP: the persisted toggle (the Android's pref) — the name
+// ascending by default, the modified-newest tiebreak when on.
+{
+  const btn = document.getElementById("btn_sort");
+  chrome.storage.local.get("sortByModified", (v) => {
+    sortByModified = v.sortByModified === true;
+    paintSort();
+  });
+  function paintSort() {
+    btn.textContent = sortByModified ? "Modified ↓" : "Name only";
+  }
+  btn.addEventListener("click", () => {
+    sortByModified = !sortByModified;
+    chrome.storage.local.set({ sortByModified });
+    paintSort();
+    const search = document.getElementById("vaultsearch");
+    renderList(search ? search.value : "");
+  });
 }
 
 /** PUSH 2: the picked entry's secret decrypt → the fill → the wipe. */
 async function pick(entry) {
   try {
-    // THE CARD'S SWAP: the release (this flow's or the sync's) killed
-    // the session's captured transport — the fresh card goes into the
-    // session before the secret unwrap ("the api instance is already
-    // disposed", the measured).
-    const card = await ensureCard();
-    session.setCard(card);
-    log("Touch the security key (the fill)…");
-    const sec = await session.secretFor(entry.uuid);
+    // THE ENVELOPE: the enable → the secret's unwrap → the disable —
+    // the fill's tab-messaging runs OUTSIDE it (the connector's free
+    // during the network). The card's swap rides inside (the session's
+    // captured transport dies with every envelope's disable — the
+    // fresh card per request, the session's setCard).
+    const sec = await withCard(async (card) => {
+      session.setCard(card);
+      log("Touch the security key (the fill)…");
+      return session.secretFor(entry.uuid);
+    });
     if (!sec) throw new Error("the entry's secret missing in the store");
     const res = await window.__lpFillTab(sec.password, entry.username, tabId);
     log(`filled (${res.count} password field(s))`);
@@ -412,367 +396,944 @@ async function pick(entry) {
     setTimeout(() => { log(""); }, 4000);
   } catch (e) {
     log("the fill failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
   }
 }
 
 /** THE SYNC: the repo fetch/merge/push (the sealed PAT) → the re-seal
- *  into the manifest + the per-item secrets. */
+ *  into the manifest + the per-item secrets. THE ENVELOPE HOLDS ACROSS
+ *  THE WHOLE SYNC (the git's fetch/push interleave the card's decrypts
+ *  inside syncVault — splitting would mean restructuring the merge;
+ *  the hold = the sync's duration, the user-intent moment — the
+ *  container's pcscd waits it out). */
 async function syncNow() {
   try {
-    const card = await ensureCard();
-    const { url } = await chrome.storage.local.get("url");
-    if (!url) throw new Error("no repo configured — the setup first");
-    // THE PAT: the sealed unwrap (a push) or the storage token's
-    // one-time migration (the app page's legacy input).
-    let pat = store?.pat ? await unsealPat(store, card, log) : null;
-    if (!pat) {
-      const { token } = await chrome.storage.local.get("token");
-      if (!token) throw new Error("no PAT — the setup first");
-      pat = token;
-    }
-    const { syncVault } = await import("./git.js");
-    const out = await syncVault({ httpUrl: url, token: pat, card, onLog: log });
-    // The merged + pushed vault file → one decrypt (a push) → the re-seal.
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    log("sealing the store…");
-    const result = await (await import("./card/decrypt.js")).decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
-    const recipients = await (await import("./git.js")).recipientKeys(
-      new window.LightningFS("offlinepass-fs"), REPO_DIR);
-    const sealed = await sealStore(env, recipients);
-    if (!sealed.pat && pat) Object.assign(sealed, await sealPat(pat, recipients));
-    await saveStore(sealed);
-    store = sealed;
-    session = null; // the fresh store = the fresh session
-    log(`synced (rev ${out.rev}) — touch to open the sheet`);
+    await withCard(async (card) => {
+      const { url } = await chrome.storage.local.get("url");
+      if (!url) throw new Error("no repo configured — the setup first");
+      // THE PAT: the sealed unwrap (a push) or the storage token's
+      // one-time migration (the app page's legacy input).
+      let pat = store?.pat ? await unsealPat(store, card, log) : null;
+      if (!pat) {
+        const { token } = await chrome.storage.local.get("token");
+        if (!token) throw new Error("no PAT — the setup first");
+        pat = token;
+      }
+      const { syncVault } = await import("./git.js");
+      const out = await syncVault({ httpUrl: url, token: pat, card, onLog: log });
+      // The merged + pushed vault file → one decrypt (a push) → the re-seal.
+      const bytes = await new window.LightningFS("offlinepass-fs")
+        .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+      log("sealing the store…");
+      const result = await (await import("./card/decrypt.js")).decryptWithCard(bytes, card, log);
+      const env = JSON.parse(new TextDecoder().decode(result.data));
+      const recipients = await (await import("./git.js")).recipientKeys(
+        new window.LightningFS("offlinepass-fs"), REPO_DIR);
+      const sealed = await sealStore(env, recipients);
+      if (!sealed.pat && pat) Object.assign(sealed, await sealPat(pat, recipients));
+      await saveStore(sealed);
+      store = sealed;
+      session = null; // the fresh store = the fresh session
+      log(`synced (rev ${out.rev}) — touch to open the sheet`);
+    });
+    // THE LANDING: the sync leaves the Setup tab — the vault list is
+    // the main view, and the fresh manifest needs its touch.
+    showView(null);
     await openSheet();
-    await releaseConnector();
+    paintSetup(); // the PAT's state may have changed (the legacy's migration)
   } catch (e) {
-    await releaseConnector();
     log("the sync failed: " + (e && e.message || e));
   }
 }
 
-/** THE SITE+IDENTITY UPSERT MATCH (the Android upsertMatch rule's port):
- *  the SITE = the url-host overlap (the dot-boundary rule), the
- *  IDENTITY = the username-first trimmed equality. The password never
- *  gates the match (a changed password on the same login = the update). */
-function findUpsertTarget(env, newItem) {
-  const hosts = (newItem.data.content.urls || [])
-    .map((u) => window.LpMatch.hostOf(u)).filter(Boolean);
-  const identity = (newItem.data.content.itemUsername ||
-    newItem.data.content.itemEmail || "").trim();
-  if (!identity) return null;
-  return (env.vaults.local.items || []).find((ex) => {
-    if ((env.deletedItemUuids || []).includes(ex.data?.metadata?.itemUuid)) return false;
-    const exHosts = (ex.data?.content?.urls || [])
-      .map((u) => window.LpMatch.hostOf(u)).filter(Boolean);
-    const siteMatch = hosts.some((h) =>
-      exHosts.some((eh) => eh && (eh === h || eh.endsWith("." + h) || h.endsWith("." + eh))));
-    if (!siteMatch) return false;
-    const exIdentity = (ex.data?.content?.itemUsername ||
-      ex.data?.content?.itemEmail || "").trim();
-    return exIdentity === identity;
-  });
-}
 
-/** THE PASSWORD GEN (the Android's default shape): 16 chars over the
- *  letters + the digits. */
-function genPassword() {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  const buf = new Uint32Array(16);
-  crypto.getRandomValues(buf);
-  return Array.from(buf, (v) => alphabet[v % alphabet.length]).join("");
-}
-
-/** THE ⚡ GENERATE + SAVE + FILL: the vault decrypt (a push) → the
- *  site+identity upsert → the re-encrypt/commit/push (the PAT unwrap =
- *  a push) → the store re-seal (no pushes — the public-key encrypts) →
- *  the fill (the generated password is in memory — no decrypt needed). */
-async function generateAndSave() {
-  try {
-    if (!pageHost) throw new Error("no site context — open from a site's tab");
-    const username = genUser.value.trim();
-    const password = genPassword();
-    const card = await ensureCard();
+/** THE VAULT WRITE (the one shape every mutation shares): the ENVELOPE
+ *  (the repo file's decrypt + the PAT's unwrap — one enable) → the
+ *  caller's mutate (it may return a REPLACEMENT env — the
+ *  union-merge's shape) → the re-encrypt/commit/push OUTSIDE the
+ *  envelope (the connector's free during the network) → the re-seal
+ *  (no pushes — the public-key encrypts) → the store saved, the
+ *  session's manifest patched in place (no extra touch). Returns
+ *  { env, out }. */
+async function vaultWrite(mutate) {
+  const { env: fresh, pat } = await withCard(async (card) => {
     log("Decrypting the vault (a touch)…");
     const bytes = await new window.LightningFS("offlinepass-fs")
       .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
     const { decryptWithCard } = await import("./card/decrypt.js");
     const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
-    const newItem = {
-      data: {
-        metadata: { itemUuid: "", name: pageHost, note: "" },
-        content: {
-          itemUsername: username, itemEmail: "", password,
-          urls: ["https://" + pageHost], modifyTime: 0,
-        },
-      },
-    };
-    const existing = findUpsertTarget(env, newItem);
-    if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
-    const { upsertItem } = await import("./vault.js");
-    upsertItem(env, newItem);
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-    const pat = await (async () => {
-      const p = store.pat ? await unsealPat(store, card, log) : null;
-      if (p) return p;
-      const { token } = await chrome.storage.local.get("token");
-      return token;
-    })();
-    if (!pat) throw new Error("no PAT for the push — the setup first");
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url, token: pat, onLog: log });
-    // THE RE-SEAL (no pushes — the public-key encrypts) + the session's
-    // manifest patch (the new entry joins the cache without a touch —
-    // the metadata is in memory, no re-decrypt).
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
-    await saveStore(sealed);
-    store = sealed;
-    session.addManifestEntry({
-      uuid: newItem.data.metadata.itemUuid,
-      name: newItem.data.metadata.name,
-      username: newItem.data.content.itemUsername,
-      email: newItem.data.content.itemEmail,
-      urls: newItem.data.content.urls,
-      modifyTime: newItem.data.content.modifyTime,
-    });
-    log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓ (the local commit — the sync merges)") +
-      " — filling…");
-    // THE FILL: the generated password is in memory — no decrypt.
-    const res = await window.__lpFillTab(password, username, tabId);
-    log(`filled (${res.count} password field(s))`);
-    genUser.value = "";
-  } catch (e) {
-    log("the generate failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
-  }
-}
-
-/** THE ✨ GENERATE-ALIAS + SAVE + FILL: the SL item's key (the per-item
- *  decrypt — a push) → the chain (the options → the default domain →
- *  the create) → the vault decrypt (a push) → the upsert (the alias =
- *  the username AND the email) → the re-encrypt/commit/push (the PAT =
- *  a push) → the re-seal → the fill (the generated password in
- *  memory). The SL-limit failure = the honest toast, no save. */
-async function generateAliasAndSave() {
-  try {
-    if (!pageHost) throw new Error("no site context — open from a site's tab");
-    const username = aliasUser.value.trim();
-    // THE SL ITEM: the manifest's SL-host entry (the metadata is in
-    // memory after push 1 — the linked check needs no extra decrypt).
-    const slEntry = (session.manifest || []).find((m) =>
-      (m.urls || []).some((u) => u.includes("simplelogin.io")));
-    if (!slEntry) throw new Error("SimpleLogin is not linked");
-    log("Decrypting the SimpleLogin key (a touch)…");
-    const slSec = await session.secretFor(slEntry.uuid);
-    const apiKey = slSec?.password;
-    if (!apiKey) throw new Error("the SimpleLogin key is blank");
-    const { createSlChain } = await import("./lib/slchain.js");
-    const alias = await createSlChain().createAlias(apiKey, pageHost);
-    log(`The alias created: ${alias} — saving…`);
-    const password = genPassword();
-    const card = await ensureCard();
-    log("Decrypting the vault (a touch)…");
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
-    const newItem = {
-      data: {
-        metadata: { itemUuid: "", name: pageHost, note: "" },
-        content: {
-          itemUsername: username || alias, itemEmail: alias, password,
-          urls: ["https://" + pageHost], modifyTime: 0,
-        },
-      },
-    };
-    const existing = findUpsertTarget(env, newItem);
-    if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
-    const { upsertItem } = await import("./vault.js");
-    upsertItem(env, newItem);
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-    const pat = await (async () => {
-      const p = store.pat ? await unsealPat(store, card, log) : null;
-      if (p) return p;
-      const { token } = await chrome.storage.local.get("token");
-      return token;
-    })();
-    if (!pat) throw new Error("no PAT for the push — the setup first");
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url, token: pat, onLog: log });
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
-    await saveStore(sealed);
-    store = sealed;
-    session.addManifestEntry({
-      uuid: newItem.data.metadata.itemUuid,
-      name: newItem.data.metadata.name,
-      username: newItem.data.content.itemUsername,
-      email: newItem.data.content.itemEmail,
-      urls: newItem.data.content.urls,
-      modifyTime: newItem.data.content.modifyTime,
-    });
-    log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓") +
-      " — filling…");
-    const res = await window.__lpFillTab(password, username || alias, tabId);
-    log(`filled (${res.count} password field(s))`);
-    aliasUser.value = "";
-  } catch (e) {
-    log("the alias failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
-  }
-}
-
-
-/** THE UPDATE PASSWORD: the vault decrypt (a push) → the entry's
- *  password replaced (the modifyTime = now, the LWW) → the
- *  re-encrypt/commit/push (the PAT = a push) → the re-seal (the
- *  manifest's stamp updated, no extra touch). */
-async function updatePassword(entry) {
-  const np = window.prompt("The new password for '" + entry.name + "':");
-  if (np == null || !np) return;
-  try {
-    const card = await ensureCard();
-    log("Decrypting the vault (a touch)…");
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
-    const target = (env.vaults.local.items || []).find((x) =>
-      x.data.metadata.itemUuid === entry.uuid);
-    if (!target) throw new Error("the entry not found in the vault");
-    target.data.content.password = np;
-    target.data.content.modifyTime = Math.floor(Date.now() / 1000);
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
     const pat = store.pat ? await unsealPat(store, card, log) : null;
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url,
-      token: pat || (await chrome.storage.local.get("token")).token, onLog: log });
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
-    await saveStore(sealed);
-    store = sealed;
-    session = null; // the fresh store = the fresh session (the next open re-derives)
-    log((out.pushed ? "Updated + pushed ✓" : "Updated ✓ (the local commit)") +
-      " — reopen the sheet for the fresh state.");
-  } catch (e) {
-    log("the update failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
-  }
+    return { env, pat };
+  });
+  const next = (await mutate(fresh)) || fresh;
+  log("Re-encrypting + committing…");
+  const { persistEnvelope, recipientKeys } = await import("./git.js");
+  const fsp = new window.LightningFS("offlinepass-fs");
+  const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
+  const legacy = pat ? null
+    : ((await chrome.storage.local.get("token")).token || null);
+  const out = await persistEnvelope({ env: next, recipients,
+    httpUrl: (await chrome.storage.local.get("url")).url,
+    token: pat || legacy, onLog: log });
+  const sealed = await sealStore(next, recipients);
+  if (store.pat) Object.assign(sealed, { pat: store.pat });
+  else if (legacy) Object.assign(sealed, await sealPat(legacy, recipients));
+  await saveStore(sealed);
+  store = sealed;
+  refreshManifest(next);
+  return { env: next, out };
 }
 
-/** THE DELETE ENTRY: the vault decrypt (a push) → the item removed +
- *  the tombstone recorded (the sync merge's delete semantics) → the
- *  re-encrypt/commit/push → the re-seal (the manifest's entry dropped). */
+/** THE MANIFEST'S PATCH (the write's tail): the session's cached
+ *  manifest rebuilt from the fresh env's metadata — the adds, the
+ *  edits, the deletes land in the list with zero card ops (the
+ *  metadata is in memory; the secrets re-sealed under the same
+ *  recipients). */
+function refreshManifest(env) {
+  if (!session || !session.manifest) return;
+  const metas = manifestFromEnv(env);
+  session.manifest.length = 0;
+  session.manifest.push(...metas);
+}
+
+/** THE DELETE ENTRY (the detail's Delete; the vaultWrite carries the
+ *  touches): the item removed + the tombstone recorded (the sync
+ *  merge's delete semantics). */
 async function deleteEntry(entry) {
   if (!window.confirm("Delete '" + entry.name + "' permanently?")) return;
   try {
-    const card = await ensureCard();
-    log("Decrypting the vault (a touch)…");
-    const bytes = await new window.LightningFS("offlinepass-fs")
-      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
-    const { decryptWithCard } = await import("./card/decrypt.js");
-    const result = await decryptWithCard(bytes, card, log);
-    const env = JSON.parse(new TextDecoder().decode(result.data));
-    env.vaults.local.items = (env.vaults.local.items || []).filter((x) =>
-      x.data.metadata.itemUuid !== entry.uuid);
-    env.deletedItemUuids = env.deletedItemUuids || [];
-    env.deletedItemUuids.push(entry.uuid);
-    log("Re-encrypting + committing…");
-    const { persistEnvelope, recipientKeys } = await import("./git.js");
-    const fsp = new window.LightningFS("offlinepass-fs");
-    const recipients = await recipientKeys(fsp.promises ?? fsp, REPO_DIR);
-    const pat = store.pat ? await unsealPat(store, card, log) : null;
-    const out = await persistEnvelope({ env, recipients,
-      httpUrl: (await chrome.storage.local.get("url")).url,
-      token: pat || (await chrome.storage.local.get("token")).token, onLog: log });
-    const sealed = await sealStore(env, recipients);
-    Object.assign(sealed, { pat: store.pat });
-    await saveStore(sealed);
-    store = sealed;
-    session = null;
-    log((out.pushed ? "Deleted + pushed ✓" : "Deleted ✓ (the local commit)") +
-      " — reopen the sheet for the fresh state.");
-    await openSheet();
+    const { out } = await vaultWrite((env) => {
+      env.vaults.local.items = (env.vaults.local.items || []).filter((x) =>
+        x.data.metadata.itemUuid !== entry.uuid);
+      env.deletedItemUuids = env.deletedItemUuids || [];
+      env.deletedItemUuids.push(entry.uuid);
+    });
+    log((out.pushed ? "Deleted + pushed ✓" : "Deleted ✓ (the local commit)"));
+    closeDetail();
   } catch (e) {
     log("the delete failed: " + (e && e.message || e));
-  } finally {
-    await releaseConnector();
   }
 }
 
+// -- THE VIEW COORDINATION --------------------------------------------------
+// ONE view at a time: opening a view hides the list (and any open
+// view); closing returns to the list. The scan surface carries a
+// RETURN target — the TOTP's scan goes back to the detail, the
+// import's back to the import screen, the export's to the list.
+
+const vaultSec = document.getElementById("vault");
+const viewSecs = {
+  detail: document.getElementById("detail"),
+  addentry: document.getElementById("addentry"),
+  qrscan: document.getElementById("qrscan"),
+  exppick: document.getElementById("exppick"),
+  importsec: document.getElementById("importsec"),
+  setup: document.getElementById("setup"),
+};
+let scanReturnTo = null;
+
+function showView(id) {
+  for (const [k, sec] of Object.entries(viewSecs))
+    sec.classList.toggle("hidden", k !== id);
+  vaultSec.classList.toggle("hidden", id != null);
+  // THE TABS' PAINT: the Setup tab carries the highlight only while the
+  // setup view is open; every other view (and the list) = the Vault tab.
+  const setup = id === "setup";
+  document.getElementById("btn_tab_vault").classList.toggle("on", !setup);
+  document.getElementById("btn_tab_setup").classList.toggle("on", setup);
+  if (id == null) renderList(document.getElementById("vaultsearch").value);
+}
+
+// THE SHARED ROWS' PARKING: the map form — each row names its Setup
+// home. The release toggle + the logs and the docs link live at the
+// body's bottom for the paste mode; THE PASTE KEYS (the paired device
+// list + the Forget — the Android's Setup → Paste devices) park into
+// their own section. The SAME nodes move (the single wiring), the
+// original slots remembered for the restore. The self-test does NOT
+// park: it LIVES in the Setup (the diagnostics are the administrative
+// surface's business; the paste mode reaches it via the mode bar's
+// Full tab).
+const PARKED = {
+  "logsrow": "setup_shared",
+  "lnk_docs": "setup_shared",
+  "dev": "setup_pastekeys",
+  "devlist": "setup_pastekeys",
+};
+const parkedAt = new Map();
+
+function parkShared(intoSetup) {
+  if (intoSetup && !parkedAt.size) {
+    for (const [id, hostId] of Object.entries(PARKED)) {
+      const el = document.getElementById(id);
+      parkedAt.set(el, el.nextSibling);
+      document.getElementById(hostId).appendChild(el);
+    }
+  } else if (!intoSetup && parkedAt.size) {
+    // THE REVERSE RESTORE (the measured: the adjacent parked pair — dev
+    // then devlist — threw the restore: walking FORWARD, dev's
+    // remembered sibling was the still-parked devlist (the insert
+    // landed back in the Setup container), and devlist's remembered
+    // sibling was the BODY's pairbtns — an insertBefore across parents,
+    // the DOMException that killed the whole mode switch mid-flight).
+    // Reversing settles the later siblings first; each insert verifies
+    // the reference node sits in the BODY (the home) and falls back to
+    // the append when it doesn't.
+    const entries = [...parkedAt.entries()].reverse();
+    for (const [el, sib] of entries) {
+      try {
+        if (sib && sib.parentNode === document.body) {
+          document.body.insertBefore(el, sib);
+        } else {
+          document.body.appendChild(el);
+        }
+      } catch (e) {
+        document.body.appendChild(el);
+      }
+    }
+    parkedAt.clear();
+  }
+}
+
+/** THE MODE SWITCH'S CLEANUP: the paste mode's arrival closes every
+ *  full-mode view — the editor's plaintext dies with them (the
+ *  detail's revealed secrets, the add's generated password) — and the
+ *  shared rows unpark. THE GUARD: the park's failure (the DOM's
+ *  oddities) must never block the switch's cleanup — the views close
+ *  and the secrets die even if a restore stumbles (the measured: the
+ *  park's throw left the Setup view open over the paste surface). The
+ *  FULL mode's arrival parks and touches nothing else (the mode's
+ *  owner just showed the list — hiding it here was the
+ *  boot-in-full-mode bug). popup.js fires the event with the mode; the
+ *  seam stays one-directional. */
+window.addEventListener("lp-mode-change", (e) => {
+  try { parkShared(e.detail?.mode === "full"); }
+  catch (err) { console.error("[offlinepass] the park failed:", err); }
+  if (e.detail?.mode === "full") {
+    // THE TABS' STATE (the user's report: full → Setup → paste → full
+    // kept the setup tab highlighted over the vault screen): the
+    // paint lives in showView, which the mode switches bypass — the
+    // paste's sojourn left the setup tab's "on" (invisible while the
+    // tabs hid in paste). The full's arrival lands on the MODE'S HOME
+    // explicitly: the vault list, the vault tab's highlight (the
+    // views were already closed by the paste's cleanup — no cross-
+    // mode view state to preserve).
+    showView(null);
+    return;
+  }
+  stopDetTotp();
+  dEls.d_pass.value = "";
+  dEls.d_note.value = "";
+  dEls.d_totp.value = "";
+  setPassVisible(false);
+  aEls.a_pass.value = "";
+  for (const sec of Object.values(viewSecs)) sec.classList.add("hidden");
+  vaultSec.classList.add("hidden"); // the paste mode's owner keeps it hidden
+});
+
+// THE BOOT'S SELF-HEAL: the storage callback's applyMode may fire
+// BEFORE this module evaluates (the script's defer vs the storage's
+// IPC — the race the "sometimes the paste keys show at the top" was):
+// the boot's lp-mode-change dispatches into the void, no listener
+// yet, and the park never runs. The body's fullmode class is the
+// APPLIED mode's ground truth — the module's own evaluation parks
+// when the full's already applied. The later events ride the
+// listener; the missed boot event heals HERE (both orders covered).
+if (document.body.classList.contains("fullmode")) parkShared(true);
+
+// -- THE DETAIL VIEW (the Android's EntryDetailScreen) ----------------------
+// The PUBLIC half (the manifest meta) fills the fields instantly; the
+// SECRET half (the password, the note, the TOTP URI) arrives with ONE
+// touch via the session's per-item unwrap. The view holds the secrets
+// in the DOM while open (the editor's nature — the Android's detail
+// does the same); closing clears them. The save rides the vaultWrite.
+
+const dEls = {};
+for (const id of ["det_title", "d_name", "d_user", "d_email", "d_urls",
+    "d_pass", "d_note", "d_totp", "d_totp_code"])
+  dEls[id] = document.getElementById(id);
+
+let detEntry = null;      // the manifest meta being edited
+let detTotpTimer = null;
+let detShowPw = false;
+
+function setPassVisible(on) {
+  detShowPw = on;
+  dEls.d_pass.type = on ? "text" : "password";
+  document.getElementById("btn_pass_show").textContent = on ? "Hide" : "Show";
+}
+
+function stopDetTotp() {
+  if (detTotpTimer) { clearInterval(detTotpTimer); detTotpTimer = null; }
+  dEls.d_totp_code.textContent = "";
+}
+
+/** THE LIVE CODE (the LpWrap's RFC 6238 — the scan window's same
+ *  helper): the 1s tick, the countdown beside the code. */
+function startDetTotp() {
+  stopDetTotp();
+  const uri = dEls.d_totp.value.trim();
+  if (!uri) return;
+  const tick = async () => {
+    let r = null;
+    try { r = await window.LpWrap.totp(uri); } catch (e) { r = null; }
+    dEls.d_totp_code.textContent = r
+      ? r.code + " · " + r.secondsLeft + "s"
+      : (uri.startsWith("otpauth://") ? "(the non-SHA1 params — copy the URI)" : "");
+  };
+  tick();
+  detTotpTimer = setInterval(tick, 1000);
+}
+
+function closeDetail() {
+  stopDetTotp();
+  // THE SECRET'S CLEARING: the editor's plaintext dies with the view.
+  dEls.d_pass.value = "";
+  dEls.d_note.value = "";
+  dEls.d_totp.value = "";
+  setPassVisible(false);
+  detEntry = null;
+  showView(null);
+}
+
+async function openDetail(entry) {
+  detEntry = entry;
+  dEls.det_title.textContent = entry.name || "(untitled)";
+  dEls.d_name.value = entry.name || "";
+  dEls.d_user.value = entry.username || "";
+  dEls.d_email.value = entry.email || "";
+  dEls.d_urls.value = (entry.urls || []).join(", ");
+  dEls.d_pass.value = "";
+  dEls.d_note.value = "";
+  dEls.d_totp.value = "";
+  setPassVisible(false);
+  showView("detail");
+  // THE SECRET HALF: one touch — the Android's gated key. THE ENVELOPE:
+  // the enable → the unwrap → the disable.
+  try {
+    const sec = await withCard(async (card) => {
+      session.setCard(card);
+      log("Touch the security key (the entry's secrets)…");
+      return session.secretFor(entry.uuid);
+    });
+    if (!sec) throw new Error("the entry's secret missing in the store");
+    dEls.d_pass.value = sec.password || "";
+    dEls.d_note.value = sec.note || "";
+    dEls.d_totp.value = sec.totpUri || "";
+    startDetTotp();
+    log("the secrets revealed — they clear when the view closes");
+  } catch (e) {
+    log("the reveal failed: " + (e && e.message || e));
+  }
+}
+
+/** THE SAVE: the edits applied to the raw item (the metadata AND the
+ *  secret halves), the modifyTime = now (the LWW), the vaultWrite's
+ *  commit+push+re-seal. */
+async function saveDetail() {
+  if (!detEntry) return;
+  try {
+    const edits = {
+      name: dEls.d_name.value.trim(),
+      username: dEls.d_user.value,
+      email: dEls.d_email.value,
+      urls: dEls.d_urls.value.split(",").map((u) => u.trim()).filter(Boolean),
+      password: dEls.d_pass.value,
+      note: dEls.d_note.value,
+      totpUri: dEls.d_totp.value.trim(),
+    };
+    const { out } = await vaultWrite((env) => {
+      const target = (env.vaults.local.items || []).find((x) =>
+        x.data.metadata.itemUuid === detEntry.uuid);
+      if (!target) throw new Error("the entry not found in the vault");
+      applyEdits(target, edits);
+    });
+    log((out.pushed ? "Saved + pushed ✓" : "Saved ✓ (the local commit)"));
+    closeDetail();
+  } catch (e) {
+    log("the save failed: " + (e && e.message || e));
+  }
+}
+
+/** THE FILL FROM THE DETAIL: the password's already revealed in the
+ *  field — no second touch (the same trust moment, reused). */
+async function fillFromDetail() {
+  try {
+    const res = await window.__lpFillTab(dEls.d_pass.value,
+      dEls.d_user.value, tabId);
+    log(`filled (${res.count} password field(s))`);
+  } catch (e) {
+    log("the fill failed: " + (e && e.message || e));
+  }
+}
+
+async function copyField(label, value) {
+  if (!value) { log(label + " is blank — nothing to copy"); return; }
+  try { await navigator.clipboard.writeText(value); log(label + " copied"); }
+  catch (e) { log("the copy failed: " + (e && e.message || e)); }
+}
+
+document.getElementById("btn_det_back").addEventListener("click", closeDetail);
+document.getElementById("btn_det_save").addEventListener("click", saveDetail);
+document.getElementById("btn_det_del").addEventListener("click",
+  () => { if (detEntry) deleteEntry(detEntry); });
+document.getElementById("btn_det_fill").addEventListener("click", fillFromDetail);
+document.getElementById("btn_pass_show").addEventListener("click",
+  () => setPassVisible(!detShowPw));
+document.getElementById("btn_det_regen").addEventListener("click", () => {
+  dEls.d_pass.value = window.LpListUI.genPassword();
+  setPassVisible(true);
+});
+document.getElementById("d_copy_user").addEventListener("click",
+  () => copyField("Username", dEls.d_user.value));
+document.getElementById("d_copy_email").addEventListener("click",
+  () => copyField("Email", dEls.d_email.value));
+document.getElementById("d_copy_pass").addEventListener("click",
+  () => copyField("Password", dEls.d_pass.value));
+dEls.d_totp.addEventListener("input", () => {
+  if (dEls.d_totp.value.trim()) startDetTotp(); else stopDetTotp();
+});
+
+// -- THE ADD ENTRY (the Android's AddEntryScreen) ---------------------------
+// The password starts GENERATED and VISIBLE (the Android's defaults);
+// the save rides the site+identity upsert — a same-site same-identity
+// entry UPDATES (the changed password on the same login = the update),
+// matching the ⚡ row's rule.
+
+const aEls = {};
+for (const id of ["a_url", "a_email", "a_user", "a_pass", "a_note"])
+  aEls[id] = document.getElementById(id);
+let addShowPw = true;
+
+function addPwVisible(on) {
+  addShowPw = on;
+  aEls.a_pass.type = on ? "text" : "password";
+  document.getElementById("btn_a_show").textContent = on ? "Hide" : "Show";
+}
+
+function openAdd() {
+  aEls.a_url.value = pageHost ? "https://" + pageHost : "";
+  aEls.a_email.value = "";
+  aEls.a_user.value = "";
+  aEls.a_pass.value = window.LpListUI.genPassword();
+  aEls.a_note.value = "";
+  addPwVisible(true);
+  // THE SL LINK (the Android's ONE predicate over the manifest): the
+  // linked check = the metadata scan — no touch (the same rule the ✨
+  // alias row used). NOT LINKED = the honest reason in the log: the
+  // item must carry the app.simplelogin.io URL (the phone's link flow
+  // writes it; the older/manual items may lack it — edit the item's
+  // URL on the phone and sync).
+  const slEntry = findSimpleLoginEntry(session?.manifest);
+  document.getElementById("btn_sl_alias").classList.toggle("hidden", !slEntry);
+  if (!slEntry) {
+    log("SimpleLogin: not linked — no vault item carries the " +
+      "app.simplelogin.io URL (the phone's link flow writes it; edit " +
+      "the SL item's URL on the phone and sync to link here).");
+  }
+  showView("addentry");
+}
+
+function closeAdd() {
+  // THE SECRET'S CLEARING: the generated (or typed) password dies here.
+  aEls.a_pass.value = "";
+  addPwVisible(true);
+  showView(null);
+}
+
+async function saveAdd() {
+  try {
+    const url = aEls.a_url.value.trim();
+    if (!url) { log("the URL is required"); return; }
+    const host = window.LpMatch.hostOf(url) || url;
+    const { upsertItem } = await import("./vault.js");
+    const newItem = newLoginItem({
+      name: host,
+      username: aEls.a_user.value,
+      email: aEls.a_email.value.trim(),
+      password: aEls.a_pass.value,
+      urls: [url],
+      note: aEls.a_note.value,
+    });
+    let existing = null;
+    const { out } = await vaultWrite((env) => {
+      existing = findUpsertTarget(env, newItem, window.LpMatch.hostOf);
+      if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
+      upsertItem(env, newItem);
+    });
+    log((existing ? "Updated" : "Saved") +
+      (out.pushed ? " + pushed ✓" : " ✓ (the local commit)"));
+    closeAdd();
+  } catch (e) {
+    log("the save failed: " + (e && e.message || e));
+  }
+}
+
+/** THE REAL SIMPLELOGIN ALIAS (the Android's AddEntry's shape): the
+ *  URL's host names the alias; the SL item's key = one touch; the
+ *  created alias lands in the EMAIL field (the delivery target — the
+ *  Android's measured miss, respected here). */
+async function createAddAlias() {
+  const btn = document.getElementById("btn_sl_alias");
+  try {
+    const url = aEls.a_url.value.trim();
+    if (!url) throw new Error("the URL first — the alias names the site's domain");
+    const host = window.LpMatch.hostOf(url);
+    const slEntry = findSimpleLoginEntry(session?.manifest);
+    if (!slEntry) throw new Error("SimpleLogin is not linked — no vault " +
+      "item carries the app.simplelogin.io URL");
+    btn.textContent = "Creating…";
+    log("Decrypting the SimpleLogin key (a touch)…");
+    const slSec = await withCard(async (card) => {
+      session.setCard(card);
+      return session.secretFor(slEntry.uuid);
+    });
+    const apiKey = slSec?.password;
+    if (!apiKey) throw new Error("the SimpleLogin key is blank");
+    const { createSlChain } = await import("./lib/slchain.js");
+    const alias = await createSlChain().createAlias(apiKey, host);
+    aEls.a_email.value = alias;
+    log(`The alias created: ${alias} — it rides the email field`);
+  } catch (e) {
+    log("the alias failed: " + (e && e.message || e));
+  } finally {
+    btn.textContent = "✨ SimpleLogin alias";
+  }
+}
+
+document.getElementById("btn_addentry").addEventListener("click", openAdd);
+document.getElementById("btn_add_back").addEventListener("click", closeAdd);
+document.getElementById("btn_add_save").addEventListener("click", saveAdd);
+document.getElementById("btn_a_show").addEventListener("click",
+  () => addPwVisible(!addShowPw));
+document.getElementById("btn_a_regen").addEventListener("click",
+  () => { aEls.a_pass.value = window.LpListUI.genPassword(); addPwVisible(true); });
+document.getElementById("btn_sl_alias").addEventListener("click", createAddAlias);
+
+// -- THE SCAN SURFACE (the camera + the canvas; the modes route here) -------
+// The TOTP enrollment now; the export's render and the QRFT's import
+// join with their views.
+
+const scanVideo = document.getElementById("scan_video");
+const scanCanvas = document.getElementById("scan_canvas");
+const scanStatus = document.getElementById("scan_status");
+let scanAbort = null;
+
+function openScan(title, returnTo = null) {
+  document.getElementById("scan_title").textContent = title;
+  scanVideo.classList.remove("hidden");
+  scanCanvas.classList.add("hidden");
+  scanStatus.textContent = "starting the camera…";
+  scanReturnTo = returnTo;
+  showView("qrscan");
+}
+
+function closeScan() {
+  if (scanAbort) { scanAbort.abort(); scanAbort = null; }
+  showView(scanReturnTo);
+  scanReturnTo = null;
+}
+
+document.getElementById("btn_scan_back").addEventListener("click", closeScan);
+
+/** THE TOTP ENROLLMENT (the Android's raw-QR scan rule): the scanned
+ *  URI PRE-FILLS the detail's field — it never saves alone; the Save
+ *  commits it after the review (the live code confirms it decodes). */
+async function enrollTotpScan() {
+  if (!detEntry) return;
+  openScan("Scan the TOTP QR (an otpauth:// code)", "detail");
+  try {
+    const { scanSingleQr } = await import("./qrft-both.js");
+    const text = await scanSingleQr(scanVideo,
+      (s) => { scanStatus.textContent = s; }, scanAbort.signal);
+    closeScan();
+    if (!text.startsWith("otpauth://")) {
+      log("not an otpauth:// QR — nothing enrolled");
+      return;
+    }
+    dEls.d_totp.value = text;
+    startDetTotp();
+    log("the URI scanned — review it, then Save");
+  } catch (e) {
+    if (String(e && e.message).includes("cancelled")) {
+      scanStatus.textContent = "cancelled";
+      return;
+    }
+    closeScan();
+    log("the scan failed: " + (e && e.message || e));
+  }
+}
+
+document.getElementById("btn_totp_scan").addEventListener("click", enrollTotpScan);
+
+// -- THE EXPORT PICKER (the Android's ExportPickScreen) ---------------------
+// The selection rides the manifest's metadata — no touch to pick. The
+// render = ONE full-vault decrypt (a touch) and the selected items'
+// FULL data (the secrets included — the QRFT export IS the secret's
+// transfer) shaped by LpListUI.exportPayload (single = the object, the
+// multi = the array), then the frames loop onto the canvas.
+
+const expList = document.getElementById("explist");
+const expPicked = new Set();
+
+function openExport() {
+  // THE SHEET'S GATE: the picker renders off the session's cached
+  // manifest — without the push-1 touch it would be a silent empty
+  // list; the honest line names the touch instead.
+  if (!session?.manifest) {
+    log("the vault's sheet isn't open — the export needs the manifest (a touch); reopen the vault tab");
+    return;
+  }
+  expPicked.clear();
+  renderExpList();
+  showView("exppick");
+}
+
+function renderExpList() {
+  const manifest = session?.manifest || [];
+  expList.textContent = "";
+  for (const entry of manifest) {
+    const row = document.createElement("label");
+    row.className = "exrow";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = expPicked.has(entry.uuid);
+    chk.onchange = () => {
+      if (chk.checked) expPicked.add(entry.uuid);
+      else expPicked.delete(entry.uuid);
+      paintExpCount();
+    };
+    const label = document.createElement("span");
+    label.textContent = entry.name +
+      (entry.username ? " — " + entry.username : "");
+    row.append(chk, label);
+    expList.append(row);
+  }
+  paintExpCount();
+}
+
+function paintExpCount() {
+  const n = session?.manifest?.length || 0;
+  document.getElementById("exp_count").textContent = expPicked.size
+    ? `${expPicked.size} of ${n} selected` : `Nothing selected (${n} entries)`;
+  const btn = document.getElementById("btn_exp_render");
+  btn.disabled = !expPicked.size;
+  btn.textContent = expPicked.size === 1
+    ? "Export 1 entry as QRFT" : `Export ${expPicked.size} entries as QRFT`;
+}
+
+/** THE RENDER: one touch for the whole selection (the per-item route
+ *  would touch N times); the scan surface flips to the canvas half. */
+async function renderExport() {
+  if (!expPicked.size) return;
+  try {
+    const uuids = [...expPicked];
+    // THE ENVELOPE: the decrypt's touch, then the connector's free for
+    // the QR render (the canvas loop's minutes — the card never held).
+    const env = await withCard(async (card) => {
+      log("Decrypting the vault (a touch)…");
+      const bytes = await new window.LightningFS("offlinepass-fs")
+        .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+      const { decryptWithCard } = await import("./card/decrypt.js");
+      const result = await decryptWithCard(bytes, card, log);
+      return JSON.parse(new TextDecoder().decode(result.data));
+    });
+    const picked = window.LpListUI.pickForExport(env, uuids);
+    if (!picked.length) {
+      throw new Error("the selected entries vanished from the vault — sync first");
+    }
+    const payload = window.LpListUI.exportPayload(picked);
+    document.getElementById("scan_title").textContent =
+      "QRFT — the phone's scanner reads this";
+    scanVideo.classList.add("hidden");
+    scanCanvas.classList.remove("hidden");
+    scanStatus.textContent = "";
+    scanReturnTo = null; // the export's done — the back lands on the list
+    showView("qrscan");
+    const { renderFrames } = await import("./qrft-both.js");
+    const n = await renderFrames("offlinepass-export", payload, scanCanvas,
+      (s) => { scanStatus.textContent = s; }, 1500);
+    log(`the QRFT rendered: ${n} frame(s) — the phone's QRFT import picks it up`);
+  } catch (e) {
+    log("the export failed: " + (e && e.message || e));
+  }
+}
+
+document.getElementById("btn_export").addEventListener("click", openExport);
+document.getElementById("btn_exp_back").addEventListener("click", () => showView(null));
+document.getElementById("btn_exp_all").addEventListener("click", () => {
+  for (const m of session?.manifest || []) expPicked.add(m.uuid);
+  renderExpList();
+});
+document.getElementById("btn_exp_clear").addEventListener("click", () => {
+  expPicked.clear();
+  renderExpList();
+});
+document.getElementById("btn_exp_render").addEventListener("click", renderExport);
+
+// -- THE IMPORT (the app page's flow, re-hosted on the sealed session) ------
+// No autodetection: the format is the explicit choice (Proton / Google),
+// the channel explicit too (the USB file / the phone's QRFT scan). The
+// whole batch merges in ONE transaction — one decrypt, one union-merge,
+// one re-encrypt, one commit, one push (the vaultWrite's shape).
+
+const impFile = document.getElementById("imp_file");
+let impFmt = null;        // "proton" | "google"
+let impPending = null;    // { items, label } awaiting the confirm
+
+function openImport() {
+  impPending = null;
+  document.getElementById("imp_summary").classList.add("hidden");
+  showView("importsec");
+}
+
+function closeImport() {
+  impPending = null;
+  showView(null);
+}
+
+const impParseText = (text, mods) => impFmt === "google"
+  ? mods.parseGoogleCsv(text)
+  : mods.parseProtonPlaintext(text);
+
+const impLabel = () => impFmt === "google"
+  ? "Google Passwords CSV" : "Proton Pass export";
+
+function impChannelUsb() { impFile.click(); }
+
+/** The shared pre-commit: the explicit parse → the provenance notes →
+ *  the summary (the confirm runs the ONE commit). */
+async function impRun(text, channel) {
+  const mods = await import("./formats.js");
+  const items = impParseText(text, mods);
+  if (items === null) {
+    log("not a plaintext " + impLabel() + " — the wrong format picked?");
+    return;
+  }
+  if (!items.length) {
+    log("no entries found in the " + impLabel());
+    return;
+  }
+  const label = impLabel() + " (" + channel + ")";
+  for (const it of items) mods.appendImportNote(it, label);
+  impPending = { items, label };
+  document.getElementById("imp_text").textContent =
+    `${items.length} entries from the ${label}:\n` +
+    items.map((it) =>
+      `• ${it.data.metadata.name || "(unnamed)"}` +
+      (it.data.content.itemUsername ? ` — ${it.data.content.itemUsername}` : ""))
+      .join("\n") +
+    `\n\nEach carries: [Imported from ${label} — today]\n` +
+    "One commit; the push follows the save.";
+  document.getElementById("imp_summary").classList.remove("hidden");
+  log(`${items.length} entries staged — review, then Import`);
+}
+
+/** THE ONE COMMIT: the union-merge inside the vaultWrite — the fresh
+ *  env's rev rides the incoming, the merged envelope persists. */
+async function importCommit() {
+  if (!impPending) return;
+  const { items, label } = impPending;
+  impPending = null;
+  try {
+    const { unionMerge } = await import("./vault.js");
+    const { out } = await vaultWrite((env) => {
+      const incoming = {
+        rev: env.rev ?? 0, deviceId: env.deviceId,
+        deletedItemUuids: [], vaults: { local: { items } },
+      };
+      return unionMerge(env, incoming);
+    });
+    log(`the import committed — ${items.length} entries, ${label}` +
+      (out.pushed ? " + pushed ✓" : " (the local commit — the sync merges)"));
+    closeImport();
+  } catch (e) {
+    log("the import commit failed: " + (e && e.message || e));
+  }
+}
+
+/** THE QRFT OWN-FORMAT IMPORT: the phone's paste of ITS entries — the
+ *  dedupe runs INSIDE the write (the local kept for the existing
+ *  uuids), the adds carry the provenance note and the upsert. */
+async function qrftImportCommit(payloadText) {
+  try {
+    const parsed = JSON.parse(payloadText);
+    const entries = parsed.entries || parsed.vaults?.local?.items ||
+      (parsed.data ? [parsed] : []);
+    if (!entries.length) throw new Error("no entries in the payload");
+    const { upsertItem } = await import("./vault.js");
+    const { appendImportNote } = await import("./formats.js");
+    let skipped = [];
+    const { out } = await vaultWrite((env) => {
+      const pick = window.LpListUI.qrftPick(entries, env);
+      skipped = pick.skipped;
+      for (const it of pick.add) {
+        appendImportNote(it, "QRFT scan (the phone's paste)");
+        upsertItem(env, it);
+      }
+    });
+    log(`imported ${entries.length - skipped.length} of ${entries.length}` +
+      (skipped.length ? ` — skipped: ${skipped.join(", ")} (the local kept)` : "") +
+      (out.pushed ? " + pushed ✓" : " ✓ (the local commit)"));
+    closeImport();
+  } catch (e) {
+    log("the QRFT import failed: " + (e && e.message || e));
+  }
+}
+
+document.getElementById("btn_import").addEventListener("click", openImport);
+document.getElementById("btn_imp_back").addEventListener("click", closeImport);
+document.getElementById("btn_imp_proton").addEventListener("click", () => {
+  impFmt = "proton"; impChannelUsb();
+});
+document.getElementById("btn_imp_google").addEventListener("click", () => {
+  impFmt = "google"; impChannelUsb();
+});
+document.getElementById("btn_imp_qrft").addEventListener("click", async () => {
+  // THE QRFT OWN-FORMAT ROUTE: straight to the camera — no format step.
+  openScan("QRFT import — the phone shows the QR", "importsec");
+  try {
+    const { cameraImport } = await import("./qrft-both.js");
+    const payload = await cameraImport(scanVideo,
+      (s) => { scanStatus.textContent = s; }, scanAbort.signal);
+    closeScan();
+    await qrftImportCommit(payload.text);
+  } catch (e) {
+    if (String(e && e.message).includes("cancelled")) {
+      scanStatus.textContent = "cancelled";
+      return;
+    }
+    closeScan();
+    log("the QRFT scan failed: " + (e && e.message || e));
+  }
+});
+impFile.addEventListener("change", async () => {
+  try {
+    const f = impFile.files[0];
+    if (!f) return;
+    await impRun(new TextDecoder().decode(
+      new Uint8Array(await f.arrayBuffer())), "USB file");
+  } catch (e) {
+    log("the import failed: " + (e && e.message || e));
+  }
+  impFile.value = ""; // the re-pick of the same file must fire
+});
+document.getElementById("btn_imp_confirm").addEventListener("click", importCommit);
+document.getElementById("btn_imp_abort").addEventListener("click", () => {
+  impPending = null;
+  document.getElementById("imp_summary").classList.add("hidden");
+});
+
+// -- THE SETUP TAB (the full mode's administrative surface) -----------------
+
+function openSetup() {
+  paintSetup();
+  showView("setup");
+}
+
+/** THE STATE LINES: the repo's url (the git remote — not a secret) and
+ *  the PAT's state (sealed = one touch at the sync; legacy = the
+ *  storage token that seals at the next sync; none = the setup). */
+async function paintSetup() {
+  const { url, token } = await chrome.storage.local.get(["url", "token"]);
+  document.getElementById("s_remote").textContent = url
+    ? "The repo: " + url
+    : "No repo configured — the guided setup first.";
+  document.getElementById("s_pat").textContent = store?.pat
+    ? "The PAT: sealed — one touch unwraps it at the sync."
+    : (token
+      ? "The PAT: the legacy token rides in storage — it seals at the next sync."
+      : "No PAT — the guided setup first.");
+  // THE SIMPLELOGIN'S STATE (the free metadata — the linked account's
+  // email rides the SL item's meta; the domains come live at the alias
+  // time). The button's label flips with the state (the Android's
+  // Link/Relink).
+  const slEntry = findSimpleLoginEntry(session?.manifest);
+  document.getElementById("s_sl").textContent = slEntry
+    ? "SimpleLogin: linked (" + (slEntry.email || "the account email") + ")"
+    : "SimpleLogin: not linked. The aliases are created on the linked account.";
+  document.getElementById("btn_sl_link").textContent =
+    slEntry ? "Relink SimpleLogin" : "Link SimpleLogin";
+}
+
+/** THE SIMPLELOGIN'S LINK (the Android's linkSimpleLogin port): the
+ *  pasted key → the GET /api/user_info VALIDATION (the 401 = the
+ *  wrong key, refused by name) → the v5 options' domains → the api
+ *  key stores AS A VAULT ITEM (the name "SimpleLogin API", the linked
+ *  account's email in the email field, the SL host URL, the domains
+ *  note) — the card-encrypted, synced storage the alias features arm
+ *  on. The relink = the uuid reuse (the update in place — the merge
+ *  propagates it; a removal-without-tombstone would resurrect the old
+ *  key on the peer's next sync). */
+async function linkSimpleLogin() {
+  const keyInput = document.getElementById("sl_key");
+  const key = keyInput.value.trim();
+  if (!key) { log("the SimpleLogin api key first"); return; }
+  log("Verifying the SimpleLogin key…");
+  try {
+    const { createSlChain } = await import("./lib/slchain.js");
+    const sl = createSlChain();
+    const info = await sl.userInfo(key);
+    const domains = await sl.aliasDomains(key);
+    const note = "Created via offlinepass (SimpleLogin)" +
+      (domains.length ? "\nSimpleLogin alias domains: " + domains.join(", ") : "");
+    const { upsertItem } = await import("./vault.js");
+    await vaultWrite((env) => {
+      // THE UUID REUSE = THE ENV'S LOOKUP (the freshly decrypted
+      // envelope is the authoritative source — the session's cached
+      // manifest may be null (the Setup opens before the touch) or
+      // stale, and a wrong uuid mints a DUPLICATE SL item whose old
+      // key the alias chain might pick up — the same-env rule the
+      // saveAdd's findUpsertTarget already follows).
+      const slRaw = findSimpleLoginRawItem(env);
+      const item = newLoginItem({
+        name: "SimpleLogin API",
+        email: info.email,
+        password: key,
+        urls: ["https://app.simplelogin.io"],
+        note,
+      });
+      if (slRaw) item.data.metadata.itemUuid = slRaw.data.metadata.itemUuid;
+      upsertItem(env, item);
+    });
+    log(`SimpleLogin linked (${info.email}) — the api key stores as a vault item.`);
+    keyInput.value = "";
+    await paintSetup();
+  } catch (e) {
+    log("SimpleLogin link failed: " + (e && e.message || e));
+  }
+}
+
+/** THE DANGER ZONE: the local state's forget — the sealed store, the
+ *  repo config, the sealed PAT (the store's shape carries it) leave
+ *  THIS DEVICE; the vault stays in the repo. The next guided setup
+ *  re-clones and re-seals. The confirm names all of it. */
+async function forgetStore() {
+  if (!window.confirm("Forget the sealed store on this device?\n\n" +
+      "The local sealed cache, the repo config and the PAT die here. " +
+      "The vault itself stays in the repo — the guided setup re-seals " +
+      "on the next run.")) return;
+  await chrome.storage.local.remove([STORE_KEY, "url", "token"]);
+  store = null;
+  session = null;
+  log("the store forgotten — the guided setup rebuilds it");
+  showView(null);
+  await gateOrRun();
+}
+
+document.getElementById("btn_tab_vault").addEventListener("click", () => showView(null));
+document.getElementById("btn_tab_setup").addEventListener("click", openSetup);
+document.getElementById("btn_sync_now").addEventListener("click", syncNow);
+document.getElementById("btn_rerun_setup").addEventListener("click", openOnboard);
+document.getElementById("btn_forget_store").addEventListener("click", forgetStore);
+document.getElementById("btn_sl_link").addEventListener("click", linkSimpleLogin);
+document.getElementById("btn_goto_paste").addEventListener("click",
+  () => window.dispatchEvent(new CustomEvent("lp-set-mode", { detail: { mode: "paste" } })));
+
 // -- the wiring ------------------------------------------------------------
 
-const syncBtn = document.createElement("button");
-syncBtn.className = "secondary";
-syncBtn.textContent = "Sync the vault (fetch + seal)";
-syncBtn.onclick = syncNow;
-document.getElementById("vault").prepend(syncBtn);
-
-// THE ⚡ GENERATE ROW: the optional username + the generate — the save
-// (the site+identity upsert) rides the same session, the fill = free
-// (the generated password never needs a decrypt).
-const genRow = document.createElement("div");
-genRow.id = "genrow";
-genRow.style.cssText = "display:flex;gap:4px;margin:6px 0;";
-const genUser = document.createElement("input");
-genUser.placeholder = "username (optional)";
-genUser.style.cssText = "flex:1;box-sizing:border-box;padding:6px;font-size:0.8rem;" +
-  "background:#0f1116;color:#eee;border:1px solid #2a2e37;border-radius:6px;";
-const genBtn = document.createElement("button");
-genBtn.style.cssText = "width:auto;margin:0;padding:6px 10px;font-size:0.8rem;";
-genBtn.textContent = "⚡ Generate & save";
-genBtn.onclick = generateAndSave;
-genRow.append(genUser, genBtn);
-document.getElementById("vault").appendChild(genRow);
-
-// THE ✨ ALIAS ROW: only when the manifest carries the SL item (the
-// linked check = the metadata scan — no extra decrypt). The visibility
-// toggles the INLINE display (the .hidden class loses to the inline
-// flex).
-function refreshAliasRow() {
-  const linked = (session?.manifest || []).some((m) =>
-    (m.urls || []).some((u) => u.includes("simplelogin.io")));
-  aliasRow.style.display = linked ? "flex" : "none";
-}
-const aliasRow = document.createElement("div");
-aliasRow.id = "aliasrow";
-aliasRow.style.cssText = "display:none;gap:4px;margin:6px 0;";
-const aliasUser = document.createElement("input");
-aliasUser.placeholder = "username (optional — the alias fills the email)";
-aliasUser.style.cssText = genUser.style.cssText;
-const aliasBtn = document.createElement("button");
-aliasBtn.style.cssText = "width:auto;margin:0;padding:6px 10px;font-size:0.8rem;";
-aliasBtn.textContent = "✨ Alias & save";
-aliasBtn.onclick = generateAliasAndSave;
-aliasRow.append(aliasUser, aliasBtn);
-document.getElementById("vault").appendChild(aliasRow);
-// The refresh hook: the sheet's open re-evaluates the alias row.
-const _origOpen = openSheet;
-openSheet = async function () {
-  await _origOpen.apply(this, arguments);
-  refreshAliasRow();
-};
+// (The Add Entry's form carries the single Save — the fill happens by
+// picking the entry (the list) or the detail's Fill button; the old
+// one-step fill button left with the ⚡ row's fold-back.)
 
 (async () => {
   if (!(await gateOrRun())) return;

@@ -368,11 +368,19 @@ document.getElementById("btn_sync").addEventListener("click", async (e) => {
     document.getElementById("step3").classList.remove("active");
     document.getElementById("step3").classList.add("done");
     log(`Done — the vault is sealed locally (rev ${out.rev}).`, true);
-    // The return: the popup's sheet (the same tab target).
-    setTimeout(() => {
+    // The return: the popup's sheet (the same tab target). THE
+    // SINGLE-INSTANCE: the tracked popup surface focuses; the create
+    // only when none is.
+    setTimeout(async () => {
       const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "popup.html" + q, type: "popup",
-        width: 560, height: 720, focused: true });
+      const create = () => chrome.windows.create({ url: "popup.html" + q,
+        type: "popup", width: 560, height: 720, focused: true });
+      try {
+        const { focusOrOpenSurface } = await import("./lib/route.js");
+        await focusOrOpenSurface(chrome, "popup.html", create);
+      } catch (err) {
+        create();
+      }
       window.close();
     }, 1200);
   } catch (err) {

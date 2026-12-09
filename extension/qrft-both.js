@@ -60,7 +60,6 @@ export async function cameraImport(video, statusFn = () => {}, signal) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const reassembler = new window.LpQrft.Reassembler();
   let lastText = null;
-
   const done = new Promise((resolve, reject) => {
     signal?.addEventListener("abort", () => reject(new Error("cancelled")));
     const tick = async () => {
@@ -88,6 +87,41 @@ export async function cameraImport(video, statusFn = () => {}, signal) {
   });
   try {
     return await done;   // { name, text } — the reassembled payload
+  } finally {
+    stream.getTracks().forEach((t) => t.stop());
+    video.srcObject = null;
+  }
+}
+
+/** THE SINGLE-QR SCAN (the TOTP enrollment's otpauth:// — one frame,
+ *  not the QRFT's multi-frame dance): the camera → jsQR → the FIRST
+ *  stable code → resolve. The abort signal cancels (the camera stops —
+ *  the same cleanup the import loop runs). */
+export async function scanSingleQr(video, statusFn = () => {}, signal) {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: "environment", width: { ideal: 1280 } },
+  });
+  video.srcObject = stream;
+  await video.play();
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const done = new Promise((resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(new Error("cancelled")));
+    const tick = () => {
+      if (signal?.aborted) return;
+      if (video.videoWidth) {
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = window.jsQR(img.data, canvas.width, canvas.height);
+        if (code && code.data) { resolve(code.data); return; }
+      }
+      requestAnimationFrame(() => setTimeout(tick, 150));
+    };
+    tick();
+  });
+  try {
+    return await done;   // the raw QR text (the caller validates)
   } finally {
     stream.getTracks().forEach((t) => t.stop());
     video.srcObject = null;

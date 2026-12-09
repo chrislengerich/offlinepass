@@ -45,13 +45,5 @@ export function createSession(store, card, log = () => {}) {
       ops++;
       return s;
     },
-
-    /** THE GENERATE'S TAIL: the new entry's metadata joins the cached
-     *  manifest in place (the store was re-sealed by the caller — the
-     *  cache stays consistent without a re-decrypt touch). */
-    addManifestEntry(meta) {
-      if (!manifest) return;
-      manifest.push(meta);
-    },
   };
 }

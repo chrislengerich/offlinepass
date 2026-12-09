@@ -66,6 +66,109 @@ export function tombstone(env, uuid) {
   return env;
 }
 
+/** THE SITE+IDENTITY UPSERT MATCH (the Android upsertMatch rule's port,
+ *  extracted from the popup so the tests pin it): the SITE = the url-
+ *  host overlap (the dot-boundary rule — the LpMatch's hostOf rides in
+ *  as the argument: the pure module can't hold the browser global), the
+ *  IDENTITY = the username-first trimmed equality (the email when the
+ *  username is blank). The password NEVER gates the match — a changed
+ *  password on the same login = the update, not a duplicate. No
+ *  identity = no target (a blank form can't collide). */
+export function findUpsertTarget(env, newItem, hostOf) {
+  const hosts = (newItem.data.content.urls || [])
+    .map((u) => hostOf(u)).filter(Boolean);
+  const identity = (newItem.data.content.itemUsername ||
+    newItem.data.content.itemEmail || "").trim();
+  if (!identity) return null;
+  return items(env).find((ex) => {
+    if ((env.deletedItemUuids || []).includes(ex.data?.metadata?.itemUuid)) return false;
+    const exHosts = (ex.data?.content?.urls || [])
+      .map((u) => hostOf(u)).filter(Boolean);
+    const siteMatch = hosts.some((h) =>
+      exHosts.some((eh) => eh && (eh === h || eh.endsWith("." + h) || h.endsWith("." + eh))));
+    if (!siteMatch) return false;
+    const exIdentity = (ex.data?.content?.itemUsername ||
+      ex.data?.content?.itemEmail || "").trim();
+    return exIdentity === identity;
+  }) || null;
+}
+
+/** THE SL LINK MARKER (the Android's ONE predicate, ported —
+ *  VaultSession.isSimpleLoginUrl): the URL's PARSED host (www-stripped)
+ *  == app.simplelogin.io — the exact host, not a substring (the
+ *  substring matched more and hid the honest no). The schemeless urls
+ *  decline the same way the Android's java.net.URI declines them (the
+ *  host parses null → false). */
+export function isSimpleLoginUrl(url) {
+  try {
+    return new URL(String(url || "").trim()).hostname
+      .replace(/^www\./, "") === "app.simplelogin.io";
+  } catch (e) { return false; }
+}
+
+/** THE SL LINK ITEM over the manifest's metas (the extension's shape —
+ *  the Android's simpleLoginItem runs the same predicate over the
+ *  items): the linked state's carrier. */
+export function findSimpleLoginEntry(manifest) {
+  return (manifest || []).find((m) =>
+    (m.urls || []).some((u) => isSimpleLoginUrl(u))) || null;
+}
+
+/** THE SL LINK ITEM over the RAW ENV (the write-side lookup): the
+ *  freshly decrypted envelope is the AUTHORITATIVE source for the
+ *  relink's uuid reuse — the session's cached manifest may be null
+ *  (the Setup opens before the sheet's touch) or stale, and a wrong
+ *  uuid here mints a DUPLICATE SL item whose old key the alias chain
+ *  might pick up. The TOMBSTONED item does NOT report — the deletion
+ *  intent stands (the Android's parity: a tombstoned item is gone from
+ *  the items list, so a relink mints a FRESH uuid; upsertItem's
+ *  tombstone-clear would undo the user's delete). */
+export function findSimpleLoginRawItem(env) {
+  const deleted = new Set((env?.deletedItemUuids) || []);
+  return ((env?.vaults?.local?.items) || [])
+    .find((it) => !deleted.has(it.data?.metadata?.itemUuid) &&
+      (it.data?.content?.urls || []).some((u) => isSimpleLoginUrl(u))) || null;
+}
+
+/** THE DETAIL SAVE'S FIELD MAP (extracted from the popup): the edits
+ *  land on the RAW item — the name falls back to the item's OWN (a
+ *  blanked field is not a rename), the urls/totpUri arrive already
+ *  shaped (the caller's split/trim), the modifyTime stamps NOW (the
+ *  LWW — the same rule upsertItem applies; a direct mutation needs the
+ *  manual stamp). [now] = the test seam. */
+export function applyEdits(target, edits, now = Math.floor(Date.now() / 1000)) {
+  if (edits.name !== undefined) {
+    target.data.metadata.name = edits.name || target.data.metadata.name;
+  }
+  if (edits.username !== undefined) target.data.content.itemUsername = edits.username;
+  if (edits.email !== undefined) target.data.content.itemEmail = edits.email;
+  if (edits.urls !== undefined) target.data.content.urls = edits.urls;
+  if (edits.password !== undefined) target.data.content.password = edits.password;
+  if (edits.note !== undefined) target.data.metadata.note = edits.note;
+  if (edits.totpUri !== undefined) target.data.content.totpUri = edits.totpUri;
+  target.data.content.modifyTime = now;
+  return target;
+}
+
+/** THE ADD-ENTRY'S BUILDER (the Android's AddEntryScreen shape): the
+ *  name = the URL's host (the caller's hostOf decision), the uuid
+ *  stays blank — upsertItem assigns it. The passkeys/extraFields/
+ *  platformSpecific ride the Proton shape the app page's save uses. */
+export function newLoginItem({ name = "", username = "", email = "",
+  password = "", urls = [], note = "", totpUri = "" } = {}) {
+  return {
+    itemId: "", shareId: "local", state: 1,
+    data: { type: "login",
+      metadata: { name, itemUuid: "", note },
+      content: {
+        itemUsername: username, itemEmail: email, password,
+        urls, totpUri, passkeys: [], modifyTime: 0,
+      },
+      extraFields: [], platformSpecific: {},
+    },
+  };
+}
+
 /** The union-merge — the exact port of the Android's VaultMerge
  *  unionMerge: the item-uuid union in envelope order (the older's
  *  copies first, then the newer's), the ITEM-LEVEL modifyTime deciding

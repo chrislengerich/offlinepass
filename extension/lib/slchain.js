@@ -30,6 +30,26 @@ export function createSlChain(fetchImpl = ((u, o) => fetch(u, o))) {
   }
 
   return {
+    /** THE USER INFO (the link flow's validation — the Android's
+     *  linkSimpleLogin): GET /api/user_info — the 401 = the wrong key,
+     *  refused BY NAME. */
+    async userInfo(apiKey) {
+      const { code, body } = await call(apiKey, "/api/user_info");
+      if (code === 401) throw new Error("the SimpleLogin key is wrong (401)");
+      if (code < 200 || code > 299) throw new Error("the user info failed (" + code + ")");
+      const u = JSON.parse(body);
+      return { email: u.email || "" };
+    },
+
+    /** THE DOMAINS (the link flow's note): the account's creatable
+     *  alias domains — the suffix's post-@ part, the leading dot
+     *  stripped, distinct (the Android's parse). */
+    async aliasDomains(apiKey) {
+      const o = await this.aliasOptions(apiKey);
+      return [...new Set(o.suffixes.map((s) => (s.suffix.split("@")[1] || "")
+        .replace(/^\./, "")).filter(Boolean))];
+    },
+
     async aliasOptions(apiKey, hostname) {
       const { code, body } = await call(apiKey, "/api/v5/alias/options",
         hostname ? { q: { hostname } } : {});

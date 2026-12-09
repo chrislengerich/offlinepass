@@ -7,7 +7,7 @@
  */
 import { OpenPgpCard } from "./card/openpgp.js";
 import { decryptWithCard } from "./card/decrypt.js";
-import { cloneVault, syncVault } from "./git.js";
+import { cloneVault, syncVault, authUrl } from "./git.js";
 import { parseEnvelope, serialize, listSummary, findItem,
   upsertItem, tombstone } from "./vault.js";
 import { renderFrames, cameraImport } from "./qrft-both.js";
@@ -88,8 +88,9 @@ async function persist() {
     message: `Update 10.gpg (rev ${state.env.rev})`,
     author: { name: "offlinepass-extension", email: "offlinepass@ext.local" } });
   try {
-    await git.push({ fs: fs(), http: httpLib(), httpUrl: state.url,
-      token: state.token, dir: REPO_DIR, force: false });
+    await git.push({ fs: fs(), http: httpLib(), url: authUrl(state.url, state.token),
+      dir: REPO_DIR, force: false,
+      onAuth: () => ({ username: "x", password: state.token }) });
     log(`pushed (rev ${state.env.rev})`);
   } catch (e) { log(`the push failed — the local commit stays (${e.message})`); }
 }

@@ -348,7 +348,14 @@ export async function persistEnvelope({ env, recipients, fs: fsOverride = null, 
   let pushed = false;
   if (httpUrl && token) {
     try {
-      await git.push({ fs: fsp, http: httpLib(), httpUrl: authUrl(httpUrl, token), token, dir, force: false });
+      // THE URL KWARG (the measured 401): isogit's push takes `url` —
+      // the `httpUrl` alias DOES NOT EXIST (the core ignores it, the
+      // push fell back to the config's auth-less remote, and every
+      // persist-era push silently stayed local). The auth-embedded url
+      // + the onAuth retry = the syncVault's shape.
+      await git.push({ fs: fsp, http: httpLib(), url: authUrl(httpUrl, token),
+        dir, force: false,
+        onAuth: () => ({ username: "x", password: token }) });
       pushed = true;
       await scrubConfigAuth(fsp, dir);
       onLog(`pushed (rev ${env.rev})`);

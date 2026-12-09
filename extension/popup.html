@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>linuxpass</title>
+  <title>offlinepass</title>
   <style>
     body { font-family: Arial, sans-serif; width: 300px; margin: 0; padding: 12px; background: #16181d; color: #eee; }
+    /* THE FULL MODE'S ROOM: the window is 560 wide (the bg's create) —
+       the vault's views use it; the paste mode keeps the narrow shape. */
+    body.fullmode { width: 536px; }
     h1 { font-size: 1.1rem; margin: 0 0 10px; }
     .dev { font-size: 0.8rem; color: #9fe29f; margin-bottom: 10px; }
     .dev.none { color: #ffd75e; }
@@ -27,48 +30,231 @@
     .modebtn.on { background: #2c62d1; color: #fff; }
     .sechead { font-size: 0.8rem; color: #9fc2ff; margin-bottom: 6px; }
     .hidden { display: none; }
+    /* THE FULL MODE'S VIEWS: the detail's form fields, the flex rows,
+       the TOTP's live code — the Android's EntryDetailScreen shape. */
+    .frow { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .frow input, .frow textarea { flex: 1; min-width: 0; margin: 0; }
+    .frow button.short { width: auto; margin: 0; padding: 5px 8px; font-size: 0.7rem; flex-shrink: 0; }
+    .view label { display: block; font-size: 0.75rem; color: #9fc2ff; margin-bottom: 7px; }
+    .view input, .view textarea { display: block; width: 100%; box-sizing: border-box;
+      margin: 3px 0 0; padding: 7px 8px; font-size: 0.85rem; background: #1d2027;
+      color: #eee; border: 1px solid #3a3f4a; border-radius: 6px; }
+    .totp { font-family: monospace; font-size: 1.2rem; color: #7fd7ff;
+      letter-spacing: 2px; margin-top: 4px; min-height: 1.2em; }
+    .exrow { display: flex; gap: 8px; align-items: center; padding: 4px 0;
+      border-bottom: 1px solid #262a33; font-size: 0.8rem; cursor: pointer; }
+    .exrow input { width: auto; margin: 0; }
+    /* THE LINK BUTTON (the Android's TextButton shape): the under-field
+       action — no box, the accent color, the underline. */
+    .linkbtn { display: inline-block; width: auto; margin: 2px 0 8px; padding: 0;
+      background: none; color: #7fa7ff; font-size: 0.75rem; text-decoration: underline;
+      text-align: left; cursor: pointer; }
+    .linkbtn.hidden { display: none; }
+    /* THE FULL MODE'S SUB-NAV: the Vault | Setup tabs — the list is the
+       main view, the Setup carries the administrative surface. */
+    #fulltabs { display: flex; gap: 4px; margin-bottom: 10px; }
+    /* THE ID's SPECIFICITY GUARD: the id rule beats .hidden regardless
+       of the order — the compound rule is the only honest hidden. */
+    #fulltabs.hidden { display: none; }
+    .hint { font-size: 0.72rem; color: #8b93a3; margin-bottom: 8px; }
     /* THE RELEASE TOGGLE: the card's CCID interface's arbitration with
        the Linux container's pcscd — the default = on. */
-    #releaserow { display: flex; align-items: center; gap: 6px;
+    #logsrow { display: flex; align-items: center; gap: 6px;
                   font-size: 0.72rem; color: #bbb; margin-bottom: 10px; }
-    #chk_release { margin: 0; width: auto; }
   </style>
 </head>
 <body>
-  <h1>linuxpass</h1>
+  <h1>offlinepass</h1>
   <div id="modebar">
     <button id="mode_paste" class="modebtn" title="Default: the toolbar click opens the paste scanner (the phone's QR).">Paste mode</button>
     <button id="mode_full" class="modebtn" title="Full mode: the vault fills the current tab — the entries matched to the site, the touch decrypts on pick.">Full mode</button>
   </div>
   <div id="dev" class="dev none">No security key paired yet.</div>
   <div id="devlist"></div>
+  <div id="pairbtns" class="hidden pasteonly">
+    <button id="btn_restore" class="secondary">Scan the phone's pairing QR (an existing setup)</button>
+    <button id="btn_pair" class="secondary">Pair a new key (the phone scans this)</button>
+  </div>
+  <div id="fulltabs" class="hidden">
+    <button id="btn_tab_vault" class="modebtn on" title="The vault list — the main view.">Vault</button>
+    <button id="btn_tab_setup" class="modebtn" title="The sync's config, the card's settings, the diagnostics, the danger zone.">Setup</button>
+  </div>
   <div id="vault" class="hidden">
-    <div id="vault_head" class="sechead">The vault:</div>
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+      <div id="vault_head" class="sechead" style="flex:1;margin:0;">The vault:</div>
+      <button id="btn_sort" class="secondary" style="width:auto;margin:0;padding:3px 8px;font-size:0.7rem;"
+        title="The sort: the name ascending, or the modified-newest tiebreak (the Android's chip).">Name only</button>
+    </div>
     <input id="vaultsearch" type="search"
       placeholder="Search the vault (name, username, URL)…"
       style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:7px 8px;font-size:0.85rem;background:#1d2027;color:#eee;border:1px solid #3a3f4a;border-radius:6px;" />
     <div id="vaultlist"></div>
+    <button id="btn_addentry" style="margin-top:8px;">Add entry</button>
   </div>
-  <button id="btn_scan">Scan a paste (auto-fill)</button>
-  <div id="pairbtns" class="hidden">
-    <button id="btn_restore" class="secondary">Scan the phone's pairing QR (an existing setup)</button>
-    <button id="btn_pair" class="secondary">Pair a new key (the phone scans this)</button>
-  </div>
-  <button id="btn_test" class="secondary">Run self-test</button>
-  <div id="releaserow">
-    <input type="checkbox" id="chk_release" />
-    <label for="chk_release" title="Disables the Smart Card Connector when the popup exits, freeing the card for the Linux container's gpg/pcscd.">Release card on exit</label>
-    <button id="btn_logs" class="secondary" style="width:auto;margin:0;margin-left:auto;padding:2px 8px;font-size:0.7rem;"
+  <!-- THE ADD ENTRY (the Android's AddEntryScreen): the URL, the email
+       (+ the SimpleLogin alias button when the SL item is linked), the
+       username, the generated password (regen, show/hide), the notes.
+       The save rides the same site+identity upsert the ⚡ row uses. -->
+  <section id="addentry" class="hidden view">
+    <div class="frow">
+      <button id="btn_add_back" class="secondary short">← Back</button>
+      <strong style="flex:1;font-size:0.9rem;">Add entry</strong>
+    </div>
+    <label>URL<input id="a_url" placeholder="https://…"></label>
+    <label>Email<input id="a_email"></label>
+    <button id="btn_sl_alias" class="linkbtn hidden" title="Creates a REAL alias on the SimpleLogin account (the linked SL entry's key — one touch) and lands it in this field. The save's push rides the PAT, not this.">✨ Generate the email with SimpleLogin</button>
+    <label>Username<input id="a_user"></label>
+    <label>Password<div class="frow"><input id="a_pass"><button id="btn_a_show" class="secondary short">Hide</button><button id="btn_a_regen" class="secondary short">Regen</button></div></label>
+    <label>Notes<textarea id="a_note" rows="3"></textarea></label>
+    <div class="frow"><button id="btn_add_save" style="flex:1;margin:0;">Save</button></div>
+  </section>
+  <!-- THE SCAN SURFACE: the TOTP enrollment's single QR (the camera),
+       the export's rendered frames (the canvas), the QRFT import's
+       frames (the camera) — the mode picks which half shows. -->
+  <section id="qrscan" class="hidden view">
+    <div class="frow">
+      <button id="btn_scan_back" class="secondary short">← Cancel</button>
+      <strong id="scan_title" style="flex:1;font-size:0.9rem;"></strong>
+    </div>
+    <video id="scan_video" autoplay muted playsinline style="max-width:100%;"></video>
+    <canvas id="scan_canvas" class="hidden" style="max-width:100%;"></canvas>
+    <div id="scan_status" style="font-size:0.75rem;color:#bbb;"></div>
+  </section>
+  <!-- THE EXPORT PICKER (the Android's ExportPickScreen): the checkbox
+       list off the manifest's metadata (picking costs no touch), the
+       render = ONE full-vault decrypt (a touch) carrying the selected
+       items' secrets. Plain QRFT — anyone scanning reads it; the hint
+       says so. (The Android's encrypt-to-a-paired-device step is the
+       paste flow's concept — the modes separated, the plain export is
+       the honest default here.) -->
+  <section id="exppick" class="hidden view">
+    <div class="frow">
+      <button id="btn_exp_back" class="secondary short">← Back</button>
+      <strong style="flex:1;font-size:0.9rem;">Export as QRFT</strong>
+    </div>
+    <div class="frow">
+      <span id="exp_count" style="flex:1;font-size:0.72rem;color:#bbb;"></span>
+      <button id="btn_exp_all" class="secondary short">Select all</button>
+      <button id="btn_exp_clear" class="secondary short">Clear</button>
+    </div>
+    <div id="explist" style="max-height:300px;overflow:auto;"></div>
+    <button id="btn_exp_render" style="margin-top:8px;">Export as QRFT</button>
+    <div style="font-size:0.72rem;color:#ffd75e;margin-top:6px;">
+      Plain QRFT — anyone scanning the QR reads the secrets. Export the
+      minimum; look away when done.</div>
+  </section>
+  <!-- THE IMPORT (the app page's flow, re-hosted on the sealed
+       session): the format named explicitly (no autodetection), the
+       channel chosen (the USB file or the phone's QRFT), the summary
+       confirm, ONE commit (one union-merge, one re-encrypt, one push).
+       The QRFT own-format import dedupes at the write (the local
+       kept). -->
+  <section id="importsec" class="hidden view">
+    <div class="frow">
+      <button id="btn_imp_back" class="secondary short">← Back</button>
+      <strong style="flex:1;font-size:0.9rem;">Import</strong>
+    </div>
+    <div style="font-size:0.72rem;color:#bbb;margin-bottom:8px;">
+      The foreign plaintext formats — the entries merge into the vault
+      in bulk, each carrying a provenance note. One commit.</div>
+    <div class="frow">
+      <button id="btn_imp_proton" style="flex:1;margin:0;">From Proton export</button>
+      <button id="btn_imp_google" class="secondary" style="flex:1;margin:0;">From Google CSV</button>
+    </div>
+    <div class="frow">
+      <button id="btn_imp_qrft" class="secondary" style="flex:1;margin:0;">QRFT from the phone (its own format)</button>
+    </div>
+    <input id="imp_file" type="file" accept=".json,.csv,.txt" style="display:none;">
+    <div id="imp_summary" class="hidden" style="border:1px solid #3a3f4a;border-radius:6px;padding:8px;margin-top:8px;">
+      <div id="imp_text" style="font-size:0.75rem;color:#eee;white-space:pre-wrap;"></div>
+      <div class="frow" style="margin-top:8px;">
+        <button id="btn_imp_confirm" style="flex:1;margin:0;">Import (one commit)</button>
+        <button id="btn_imp_abort" class="secondary short" style="padding:8px 10px;">Cancel</button>
+      </div>
+    </div>
+  </section>
+  <!-- THE SETUP TAB (the full mode's administrative surface): the sync's
+       config + the actions, the card's settings and the diagnostics (the
+       shared rows PARK here while the full mode is active — the paste
+       mode keeps them at the bottom), and the danger zone (the local
+       sealed cache's forget — the repo keeps the vault). -->
+  <section id="setup" class="hidden view">
+    <div class="sechead">The sync</div>
+    <div id="s_remote" class="hint"></div>
+    <div id="s_pat" class="hint"></div>
+    <button id="btn_sync_now" class="secondary">Sync now (fetch + merge + push + re-seal)</button>
+    <button id="btn_rerun_setup" class="secondary">Re-run the guided setup</button>
+    <div class="sechead">The paste keys</div>
+    <div id="setup_pastekeys"></div>
+    <button id="btn_goto_paste" class="secondary">Open the paste mode (the scan, the pairing)</button>
+    <div class="sechead">The card &amp; the diagnostics</div>
+    <div class="hint">The self-test runs the fixed wire-format vectors
+      against the phone's crypto contract — the HKDF/ECDH/AES-GCM chain,
+      the QRFT chunking, the PQ layer. No card needed; a failure here
+      means the extension and the Android app disagree on the protocol.</div>
+    <button id="btn_test" class="secondary">Run the crypto self-test</button>
+    <div id="setup_shared"></div>
+    <div class="sechead">The vault's data</div>
+    <button id="btn_export" class="secondary">Export… (the QRFT for the phone)</button>
+    <button id="btn_import" class="secondary">Import… (the Proton/Google CSV, or the phone's QRFT)</button>
+    <div class="sechead">SimpleLogin</div>
+    <div id="s_sl" class="hint"></div>
+    <div class="hint">a. Log in to SimpleLogin. b. Copy the API key from
+      <a href="https://app.simplelogin.io/dashboard/api_key" target="_blank">the dashboard</a>.
+      c. Paste it here — the key stores as a vault item (the card-encrypted, synced
+      storage; the relink updates the same item).</div>
+    <div class="frow">
+      <input id="sl_key" type="password" placeholder="the SimpleLogin API key">
+      <button id="btn_sl_link" class="secondary short">Link SimpleLogin</button>
+    </div>
+    <div class="sechead" style="color:#ffd75e;">The danger zone</div>
+    <button id="btn_forget_store" class="secondary" style="border:1px solid #b34040;">Forget the sealed store on this device</button>
+    <div class="hint">The local sealed cache + the repo config + the sealed PAT die here. The vault stays in the repo — the guided setup re-seals on the next run.</div>
+  </section>
+  <!-- THE DETAIL (the Android's EntryDetailScreen): the editable fields,
+       the per-field copy, the show/hide, the live TOTP, the save, the
+       delete, the fill-from-the-field (the secret's already revealed —
+       no second touch). -->
+  <section id="detail" class="hidden view">
+    <div class="frow">
+      <button id="btn_det_back" class="secondary short">← Back</button>
+      <strong id="det_title" style="flex:1;font-size:0.9rem;"></strong>
+      <button id="btn_det_fill" class="short" style="background:#2c62d1;color:#fff;">Fill</button>
+    </div>
+    <label>Name<input id="d_name"></label>
+    <label>Username<div class="frow"><input id="d_user"><button id="d_copy_user" class="secondary short">Copy</button></div></label>
+    <label>Email<div class="frow"><input id="d_email"><button id="d_copy_email" class="secondary short">Copy</button></div></label>
+    <label>URLs<input id="d_urls" placeholder="comma-separated"></label>
+    <label>Password<div class="frow"><input id="d_pass" type="password"><button id="btn_pass_show" class="secondary short">Show</button><button id="d_copy_pass" class="secondary short">Copy</button></div></label>
+    <label>TOTP URI<div class="frow"><input id="d_totp" placeholder="otpauth://… (the paste or the scan fills it)"><button id="btn_totp_scan" class="secondary short">Scan QR</button></div>
+      <div id="d_totp_code" class="totp"></div>
+    </label>
+    <label>Notes<textarea id="d_note" rows="3"></textarea></label>
+    <div class="frow">
+      <button id="btn_det_save" style="flex:1;margin:0;">Save changes</button>
+      <button id="btn_det_regen" class="secondary short" style="padding:8px 10px;font-size:0.8rem;">Regen</button>
+      <button id="btn_det_del" class="secondary short" style="padding:8px 10px;font-size:0.8rem;">Delete</button>
+    </div>
+  </section>
+  <button id="btn_scan" class="pasteonly">Scan a paste (auto-fill)</button>
+  <div id="logsrow">
+    <button id="btn_logs" class="secondary" style="width:auto;margin:0;padding:2px 8px;font-size:0.7rem;"
       title="Downloads this session's full log (the status lines, the sync narration, the APDU diagnostics — the PIN redacted).">Logs</button>
   </div>
   <div id="msg"></div>
   <a href="#" id="lnk_docs">docs/extension-protocol.md in the repo</a>
   <script src="lib/store.js"></script>
   <script src="lib/match.js"></script>
+  <script src="lib/listui.js"></script>
   <script src="lib/lightning-fs.min.js"></script>
   <script src="lib/isogit.umd.min.js"></script>
   <script src="lib/isogit-http.umd.js"></script>
   <script src="vendor/pako.min.js"></script>
+  <script src="vendor/mlkem.js"></script>
+  <script src="lib/wrap.js"></script>
+  <script src="lib/qrft.js"></script>
+  <script src="lib/qrcode.js"></script>
+  <script src="lib/jsQR.js"></script>
   <script src="popup.js"></script>
   <script type="module" src="popupfull.js"></script>
 </body>

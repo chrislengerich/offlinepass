@@ -74,3 +74,49 @@ export async function openTransport(log = () => {}) {
     "desktop Chrome) or install the Smart Card Connector app and plug " +
     "the key (ChromeOS)");
 }
+
+/** THE CONNECTOR SESSION'S ENVELOPE (the user's design: the Connector
+ *  app DISABLED BY DEFAULT — even with the popup open — enabled ONLY
+ *  around the actual card requests, disabled immediately after; the
+ *  container's pcscd interleaves between ANY two requests). The
+ *  openTransport's own enable rides inside (the idempotent); the
+ *  finally's disable is UNCONDITIONAL — even when the callback throws
+ *  (the release's consistency was the measured gap). The CARD's state
+ *  (the PW1's verify) lives on the card hardware and survives the
+ *  app's restarts — the PIN asks once per card-power-session, never
+ *  per envelope (the lazy verify in decrypt.js). THE OPENER'S SEAM:
+ *  the third parameter injects the transport opener — the tests drive
+ *  the lifecycle without the real routes (the SEAM IS THE POINT). */
+export async function withConnector(fn, log = () => {}, opener = openTransport) {
+  const { setConnectorEnabled, connectorEnabled } =
+    await import("./transport-connector.js");
+  let transport = null;
+  try {
+    if (!(await connectorEnabled())) {
+      await setConnectorEnabled(true);
+      // THE READINESS GUARD: the Connector's listener startup races the
+      // first APDU (the measured "Receiving end does not exist" at
+      // open) — the existing probe, retried short.
+      for (let i = 0; i < 3 && !(await connectorAvailable()); i++) {
+        log("the Connector's listener not answering yet — waiting…");
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+    transport = await opener(log);
+    return await fn(transport);
+  } finally {
+    // THE CLEAN CLOSE BEFORE THE DISABLE: the transport's disconnect
+    // (the SCard handles + the lib's Context dispose — the port's
+    // INTENTIONAL close, the pinger's timers cleared with it) runs
+    // BEFORE the Connector app's disable — the disable then kills an
+    // already-closed port. Without it, the app's death disconnected a
+    // LIVE port and the lib's keep-alive pinger posted to the corpse
+    // (the measured uncaught "Attempting to use a disconnected port
+    // object").
+    if (transport && typeof transport.disconnect === "function") {
+      try { await transport.disconnect(); }
+      catch (e) { log("the transport's close stumbled: " + (e.message || e)); }
+    }
+    await setConnectorEnabled(false);
+  }
+}

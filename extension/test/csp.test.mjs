@@ -21,9 +21,14 @@ const csp = manifest.content_security_policy?.extension_pages ?? "";
 test("the CSP names the GitHub hosts the sync needs (no 'none')", () => {
   assert.ok(!csp.includes("'none'"),
     "connect-src 'none' blocks the repo sync — relax to the GitHub hosts");
-  for (const host of ["api.github.com", "github.com", "codeload.github.com"]) {
+  for (const host of ["api.github.com", "github.com"]) {
     assert.ok(csp.includes(host), `connect-src must include ${host}`);
   }
+  // THE SURFACE NARROWED (the user's ask): codeload serves the archive
+  // downloads isomorphic-git never makes — the git smart-HTTP endpoints
+  // live on github.com. Its absence is PINNED.
+  assert.ok(!csp.includes("codeload"),
+    "codeload.github.com must NOT ride connect-src (nothing fetches it)");
 });
 
 test("the CSP stays scoped: no wildcards, no blanket hosts", () => {
