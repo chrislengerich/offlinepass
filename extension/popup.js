@@ -171,12 +171,15 @@ document.getElementById("lnk_docs").addEventListener("click", (e) => { e.prevent
 async function renderDevices() {
   const list = await LpStore.devices();
   devList.textContent = "";
+  // THE CLASSLIST ONLY: the className assignment WIPED the whole class
+  // string — the pasteonly/hidden classes the mode switch had applied
+  // died with it (the measured: the device row reappeared in the full
+  // mode the moment this render ran). The state classes survive.
+  devBox.classList.toggle("none", !list.length);
   if (!list.length) {
-    devBox.className = "dev none";
     devBox.textContent = "No security key paired yet.";
     return;
   }
-  devBox.className = "dev";
   devBox.textContent = list.length + " key" + (list.length === 1 ? "" : "s") + " paired:";
   list.forEach((d) => {
     const row = document.createElement("div");

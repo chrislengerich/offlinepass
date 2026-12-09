@@ -192,6 +192,13 @@ the card's LED; the status line narrates each one.
       state survives the move); the crypto self-test does NOT park —
       it LIVES in Setup permanently (the paste mode reaches it via the
       Full tab)
+- [ ] THE PASTE KEYS park into the Setup too (the Android's Setup →
+      Paste devices): the paired list + the Forget show under "The
+      paste keys" in the full mode, back at the paste mode's bottom
+      after the switch — and the count line SURVIVES the switches
+      (the classList fix: the render no longer wipes the row's classes)
+- [ ] The sub-nav tabs NEVER show in the paste mode (the id-specificity
+      guard — the #fulltabs.hidden rule)
 - [ ] The danger zone: Forget the sealed store → the confirm names the
       dead state; after, the gate's "needs its first setup" banner
       shows; the guided setup re-seals and the vault returns intact

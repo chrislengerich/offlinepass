@@ -35,12 +35,35 @@ test("every getElementById in the popup's scripts resolves in the page", () => {
 });
 
 test("the paste-only furniture carries .pasteonly (the modes' separation)", () => {
-  for (const id of ["dev", "devlist", "btn_scan", "pairbtns"]) {
+  for (const id of ["btn_scan", "pairbtns"]) {
     const tag = html.match(new RegExp('id="' + id + '"([^>]*)'));
     assert.ok(tag, "the element #" + id + " exists");
     assert.ok(tag[1].includes("pasteonly"),
       "#" + id + " must carry the pasteonly class (the full mode hides it)");
   }
+  // THE DEVICE ROWS ARE NOT PASTEONLY: they PARK into the Setup's
+  // paste-keys section in the full mode (the Android's Setup → Paste
+  // devices) — their visibility is the parking's, not the mode's.
+  for (const id of ["dev", "devlist"]) {
+    const tag = html.match(new RegExp('id="' + id + '"([^>]*)'));
+    assert.ok(tag && !tag[1].includes("pasteonly"),
+      "#" + id + " must NOT carry pasteonly — it parks into the Setup");
+  }
+});
+
+test("the device rows park into the Setup's paste-keys section", () => {
+  assert.ok(htmlIds.has("setup_pastekeys"), "the Setup needs #setup_pastekeys");
+  const full = ext("popupfull.js");
+  const m = full.match(/const PARKED = \{([^}]*)\}/);
+  assert.ok(m, "the parking map exists");
+  for (const pair of ['"releaserow": "setup_shared"', '"lnk_docs": "setup_shared"',
+    '"dev": "setup_pastekeys"', '"devlist": "setup_pastekeys"']) {
+    assert.ok(m[1].includes(pair), "the parking map names " + pair);
+  }
+  const popupSrc = ext("popup.js");
+  assert.ok(!popupSrc.includes("devBox.className"),
+    "the device row's classes must never be clobbered — classList only " +
+    "(the measured: the className assignment wiped the mode's hidden)");
 });
 
 test("the full mode's views exist and start hidden", () => {
@@ -154,6 +177,15 @@ test("the pages brand offlinepass (the manifest's name — the window's title)",
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   assert.equal(manifest.name, "offlinepass");
+});
+
+test("the id rules' hidden guards: every display-bearing id carries the compound hidden", () => {
+  // THE SPECIFICITY FIGHT (the measured: the tabs showed in the paste
+  // mode — the id's display:flex beats .hidden regardless of the
+  // order): an id selector that sets display MUST have the
+  // id.hidden compound rule beside it.
+  assert.ok(html.includes("#fulltabs.hidden { display: none; }"),
+    "#fulltabs's display:flex needs the #fulltabs.hidden guard");
 });
 
 test("the Setup tab exists: the sub-nav, the sync's surface, the danger zone", () => {

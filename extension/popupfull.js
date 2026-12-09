@@ -550,28 +550,35 @@ function showView(id) {
   if (id == null) renderList(document.getElementById("vaultsearch").value);
 }
 
-// THE SHARED ROWS' PARKING: the release toggle + the logs and the docs
-// link live at the body's bottom for the paste mode and PARK into the
-// Setup tab while the full mode is active — the SAME nodes move (the
-// single wiring), the original slots remembered for the restore. The
-// self-test does NOT park: it LIVES in the Setup (the diagnostics are
-// the administrative surface's business; the paste mode reaches it via
-// the mode bar's Full tab).
-const PARKED = ["releaserow", "lnk_docs"];
+// THE SHARED ROWS' PARKING: the map form — each row names its Setup
+// home. The release toggle + the logs and the docs link live at the
+// body's bottom for the paste mode; THE PASTE KEYS (the paired device
+// list + the Forget — the Android's Setup → Paste devices) park into
+// their own section. The SAME nodes move (the single wiring), the
+// original slots remembered for the restore. The self-test does NOT
+// park: it LIVES in the Setup (the diagnostics are the administrative
+// surface's business; the paste mode reaches it via the mode bar's
+// Full tab).
+const PARKED = {
+  "releaserow": "setup_shared",
+  "lnk_docs": "setup_shared",
+  "dev": "setup_pastekeys",
+  "devlist": "setup_pastekeys",
+};
 const parkedAt = new Map();
 
 function parkShared(intoSetup) {
+  const hosts = new Set(Object.values(PARKED)
+    .map((h) => document.getElementById(h)));
   if (intoSetup && !parkedAt.size) {
-    const host = document.getElementById("setup_shared");
-    for (const id of PARKED) {
+    for (const [id, hostId] of Object.entries(PARKED)) {
       const el = document.getElementById(id);
       parkedAt.set(el, el.nextSibling);
-      host.appendChild(el);
+      document.getElementById(hostId).appendChild(el);
     }
   } else if (!intoSetup && parkedAt.size) {
     for (const [el, sib] of parkedAt) {
-      if (el.parentNode === document.getElementById("setup_shared"))
-        el.parentNode.insertBefore(el, sib);
+      if (hosts.has(el.parentNode)) el.parentNode.insertBefore(el, sib);
     }
     parkedAt.clear();
   }

@@ -127,6 +127,10 @@ the main view; the Setup carries the administrative surface:
     it seals at the next sync), **Sync now** (fetch + merge + push +
     re-seal — the vault's writes push through the PAT), **Re-run the
     guided setup**.
+  - *The paste keys*: the paired paste-device list (the status + the
+    Forget) — the Android's Setup → Paste devices; the rows PARK here
+    from the paste mode's bottom (the same nodes, one wiring; the
+    paste mode keeps them at its bottom).
   - *The card & the diagnostics*: the crypto self-test (the fixed
     wire-format vectors — the extension vs the phone's protocol
     contract: the HKDF/ECDH/AES-GCM chain, the QRFT chunking, the PQ
