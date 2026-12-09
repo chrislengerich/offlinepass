@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 8,
+  assert.ok(minor > 1 || patch >= 9,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -345,4 +345,27 @@ test("the disable VERIFIES and RETRIES (the inconsistent-release's fix)", () => 
     "the diag names both outcomes — the console shows what the app did");
   assert.ok(bg.includes("disableConnectorWithRetry().then((r) => ({ ok: true, ...r }))"),
     "releaseCard carries the retry's result (the message path + the ledger's both)");
+});
+
+test("the worker bans the dynamic import (the release's fatal throw)", () => {
+  // THE MEASURED: import() is DISALLOWED on ServiceWorkerGlobalScope —
+  // the release's dynamic import threw EVERY time ("import() is
+  // disallowed…"), so the Connector's disable never landed from the
+  // worker (the ledger's onRemoved path AND the dying page's message
+  // path BOTH died on it; the user's worker log named it verbatim).
+  // Static imports ride the worker's module evaluation fine.
+  const bg = readFileSync(path.join(here, "../bg.js"), "utf8");
+  assert.ok(!bg.includes("import("),
+    "bg.js must never use the dynamic import() — it throws in the " +
+    "service worker; use the static import");
+  assert.ok(bg.includes('import { setConnectorEnabled, connectorEnabled }'),
+    "the release's management surface arrives via the static import");
+});
+
+test("the host permissions carry no codeload (the narrowed surface)", () => {
+  const manifest = JSON.parse(readFileSync(
+    path.join(here, "../manifest.json"), "utf8"));
+  const hosts = manifest.host_permissions.join(" ");
+  assert.ok(!hosts.includes("codeload"),
+    "codeload.github.com serves the archive downloads nothing fetches");
 });

@@ -13,6 +13,16 @@
 // extension never touches a site without it.
 import { routePage, focusSurface, focusTrackedSurface, trackSurface,
   pruneSurface, SURFACE_KEY } from "./lib/route.js";
+// THE STATIC IMPORT (the measured: the DYNAMIC import is DISALLOWED on
+// ServiceWorkerGlobalScope — the release's dynamic import threw EVERY
+// time, which is why the Connector's disable never landed from the
+// worker: the ledger's onRemoved path AND the dying page's message
+// path BOTH died on the throw, and the only working releases were the
+// in-page flows' finally (the page context allows it). The management
+// surface needs no lazy lib — the static import rides the worker's
+// module evaluation fine. The structural test bans the bare call
+// spelling — even this comment avoids it.
+import { setConnectorEnabled, connectorEnabled } from "./card/transport-connector.js";
 
 // THE WORKER'S DIAGNOSTICS: the recreate bug's second report — the
 // ledger path's behavior on the real Chromebook needs VISIBILITY, and
@@ -68,10 +78,9 @@ function releaseCard() {
  *  chain), and every attempt lands in the diag so the console shows
  *  exactly what the app did. */
 async function disableConnectorWithRetry() {
-  const transport = await import("./card/transport-connector.js");
   for (let attempt = 1; attempt <= 8; attempt++) {
-    await transport.setConnectorEnabled(false);
-    const enabled = await transport.connectorEnabled();
+    await setConnectorEnabled(false);
+    const enabled = await connectorEnabled();
     diag("the disable attempt", attempt + ":", enabled
       ? "STILL ENABLED — retrying" : "released ✓");
     if (!enabled) return { released: true, attempts: attempt };

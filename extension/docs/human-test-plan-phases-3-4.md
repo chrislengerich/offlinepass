@@ -244,3 +244,12 @@ the card's LED; the status line narrates each one.
       ("the disable attempt N …") ending in "released ✓" (or the
       EXHAUSTED line — paste it if so); the Connector app flips OFF
       consistently across THREE consecutive close-reopen cycles
+- [ ] THE RELEASE'S ROOT CAUSE FIXED: the worker's dynamic import was
+      BANNED in the service worker — the release threw EVERY time (the
+      log line "import() is disallowed…" named it). After the reload
+      (0.1.9): the close → the disable attempts → "released ✓" EVERY
+      time (three consecutive cycles); the Connector app consistently
+      OFF between uses
+- [ ] THE SURFACE NARROWED: codeload.github.com is GONE from the
+      manifest (nothing fetched it) — the sync/clone/push still work
+      against github.com
