@@ -1,0 +1,69 @@
+/**
+ * THE POPUP UI's STRUCTURAL CONTRACT (the full mode's growth): every
+ * getElementById the popup's scripts reference resolves in the page
+ * (the missing id = the runtime ReferenceError — the measured class of
+ * break), the paste-only furniture carries the .pasteonly class (the
+ * modes' separation can't silently regress), and the classic globals
+ * the full mode needs (LpListUI, LpWrap, LpQrft, jsQR, qrcode) are
+ * actually loaded by the page's script tags.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ext = (f) => readFileSync(path.join(here, "..", f), "utf8");
+
+const html = ext("popup.html");
+const htmlIds = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+// The dynamically created overlays (the touch prompt, the PIN modal,
+// the reader pick) reference themselves post-create — not the page's.
+const DYNAMIC = new Set(["touchOverlay"]);
+
+test("every getElementById in the popup's scripts resolves in the page", () => {
+  const missing = [];
+  for (const f of ["popup.js", "popupfull.js"]) {
+    const src = ext(f);
+    for (const m of src.matchAll(/getElementById\("([^"]+)"\)/g)) {
+      if (!htmlIds.has(m[1]) && !DYNAMIC.has(m[1])) missing.push(f + ": #" + m[1]);
+    }
+  }
+  assert.deepEqual(missing, [],
+    "the scripts reference ids the page does not have: " + missing.join(", "));
+});
+
+test("the paste-only furniture carries .pasteonly (the modes' separation)", () => {
+  for (const id of ["dev", "devlist", "btn_scan", "pairbtns"]) {
+    const tag = html.match(new RegExp('id="' + id + '"([^>]*)'));
+    assert.ok(tag, "the element #" + id + " exists");
+    assert.ok(tag[1].includes("pasteonly"),
+      "#" + id + " must carry the pasteonly class (the full mode hides it)");
+  }
+});
+
+test("the full mode's views exist and start hidden", () => {
+  for (const id of ["detail", "addentry", "exppick", "importsec", "qrscan"]) {
+    const tag = html.match(new RegExp('id="' + id + '"([^>]*)'));
+    assert.ok(tag, "the view #" + id + " exists");
+    assert.ok(tag[1].includes("hidden"),
+      "#" + id + " must start hidden (the list is the landing view)");
+  }
+});
+
+test("the classic globals the full mode needs are loaded by the page", () => {
+  for (const src of ["lib/listui.js", "lib/wrap.js", "vendor/mlkem.js",
+    "lib/qrft.js", "lib/qrcode.js", "lib/jsQR.js",
+    "lib/match.js", "lib/store.js"]) {
+    assert.ok(html.includes('src="' + src + '"'),
+      "popup.html must load " + src + " (the full mode's views use its global)");
+  }
+});
+
+test("the sort chip and the action row exist (the list's full-mode affordances)", () => {
+  for (const id of ["btn_sort", "btn_addentry", "btn_export", "btn_import",
+    "vaultsearch", "vaultlist", "vault_head"]) {
+    assert.ok(htmlIds.has(id), "the list needs #" + id);
+  }
+});

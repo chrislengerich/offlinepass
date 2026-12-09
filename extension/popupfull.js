@@ -328,7 +328,8 @@ function renderList(query = "") {
   if (!rows.length) {
     const none = document.createElement("div");
     none.className = "sechead";
-    none.textContent = q ? `No entries match "${query.trim()}".` : "The vault is empty.";
+    none.textContent = query.trim() ? `No entries match "${query.trim()}".`
+      : "The vault is empty.";
     vaultList.append(none);
   }
   const n = session ? session.manifest.length : 0;
@@ -609,6 +610,44 @@ async function deleteEntry(entry) {
   }
 }
 
+// -- THE VIEW COORDINATION --------------------------------------------------
+// ONE view at a time: opening a view hides the list (and any open
+// view); closing returns to the list. The scan surface carries a
+// RETURN target — the TOTP's scan goes back to the detail, the
+// import's back to the import screen, the export's to the list.
+
+const vaultSec = document.getElementById("vault");
+const viewSecs = {
+  detail: document.getElementById("detail"),
+  addentry: document.getElementById("addentry"),
+  qrscan: document.getElementById("qrscan"),
+  exppick: document.getElementById("exppick"),
+  importsec: document.getElementById("importsec"),
+};
+let scanReturnTo = null;
+
+function showView(id) {
+  for (const [k, sec] of Object.entries(viewSecs))
+    sec.classList.toggle("hidden", k !== id);
+  vaultSec.classList.toggle("hidden", id != null);
+  if (id == null) renderList(document.getElementById("vaultsearch").value);
+}
+
+/** THE MODE SWITCH'S CLEANUP: the paste mode's arrival closes every
+ *  full-mode view — the editor's plaintext dies with them (the
+ *  detail's revealed secrets, the add's generated password). popup.js
+ *  fires the event on the toggle; the seam stays one-directional. */
+window.addEventListener("lp-mode-change", () => {
+  stopDetTotp();
+  dEls.d_pass.value = "";
+  dEls.d_note.value = "";
+  dEls.d_totp.value = "";
+  setPassVisible(false);
+  aEls.a_pass.value = "";
+  for (const sec of Object.values(viewSecs)) sec.classList.add("hidden");
+  vaultSec.classList.add("hidden"); // the mode's owner re-shows it
+});
+
 // -- THE DETAIL VIEW (the Android's EntryDetailScreen) ----------------------
 // The PUBLIC half (the manifest meta) fills the fields instantly; the
 // SECRET half (the password, the note, the TOTP URI) arrives with ONE
@@ -616,7 +655,6 @@ async function deleteEntry(entry) {
 // in the DOM while open (the editor's nature — the Android's detail
 // does the same); closing clears them. The save rides the vaultWrite.
 
-const detailSec = document.getElementById("detail");
 const dEls = {};
 for (const id of ["det_title", "d_name", "d_user", "d_email", "d_urls",
     "d_pass", "d_note", "d_totp", "d_totp_code"])
@@ -661,9 +699,8 @@ function closeDetail() {
   dEls.d_note.value = "";
   dEls.d_totp.value = "";
   setPassVisible(false);
-  detailSec.classList.add("hidden");
   detEntry = null;
-  renderList(document.getElementById("vaultsearch").value);
+  showView(null);
 }
 
 async function openDetail(entry) {
@@ -677,7 +714,7 @@ async function openDetail(entry) {
   dEls.d_note.value = "";
   dEls.d_totp.value = "";
   setPassVisible(false);
-  detailSec.classList.remove("hidden");
+  showView("detail");
   // THE SECRET HALF: one touch — the Android's gated key.
   try {
     const card = await ensureCard();
@@ -777,7 +814,6 @@ dEls.d_totp.addEventListener("input", () => {
 // entry UPDATES (the changed password on the same login = the update),
 // matching the ⚡ row's rule.
 
-const addSec = document.getElementById("addentry");
 const aEls = {};
 for (const id of ["a_url", "a_email", "a_user", "a_pass", "a_note"])
   aEls[id] = document.getElementById(id);
@@ -801,15 +837,14 @@ function openAdd() {
   const linked = (session?.manifest || []).some((m) =>
     (m.urls || []).some((u) => u.includes("simplelogin.io")));
   document.getElementById("btn_sl_alias").classList.toggle("hidden", !linked);
-  addSec.classList.remove("hidden");
+  showView("addentry");
 }
 
 function closeAdd() {
   // THE SECRET'S CLEARING: the generated (or typed) password dies here.
   aEls.a_pass.value = "";
   addPwVisible(true);
-  addSec.classList.add("hidden");
-  renderList(document.getElementById("vaultsearch").value);
+  showView(null);
 }
 
 async function saveAdd() {
@@ -888,24 +923,24 @@ document.getElementById("btn_sl_alias").addEventListener("click", createAddAlias
 // The TOTP enrollment now; the export's render and the QRFT's import
 // join with their views.
 
-const scanSec = document.getElementById("qrscan");
 const scanVideo = document.getElementById("scan_video");
 const scanCanvas = document.getElementById("scan_canvas");
 const scanStatus = document.getElementById("scan_status");
 let scanAbort = null;
 
-function openScan(title) {
+function openScan(title, returnTo = null) {
   document.getElementById("scan_title").textContent = title;
   scanVideo.classList.remove("hidden");
   scanCanvas.classList.add("hidden");
   scanStatus.textContent = "starting the camera…";
-  scanSec.classList.remove("hidden");
-  scanAbort = new AbortController();
+  scanReturnTo = returnTo;
+  showView("qrscan");
 }
 
 function closeScan() {
   if (scanAbort) { scanAbort.abort(); scanAbort = null; }
-  scanSec.classList.add("hidden");
+  showView(scanReturnTo);
+  scanReturnTo = null;
 }
 
 document.getElementById("btn_scan_back").addEventListener("click", closeScan);
@@ -915,7 +950,7 @@ document.getElementById("btn_scan_back").addEventListener("click", closeScan);
  *  commits it after the review (the live code confirms it decodes). */
 async function enrollTotpScan() {
   if (!detEntry) return;
-  openScan("Scan the TOTP QR (an otpauth:// code)");
+  openScan("Scan the TOTP QR (an otpauth:// code)", "detail");
   try {
     const { scanSingleQr } = await import("./qrft-both.js");
     const text = await scanSingleQr(scanVideo,
@@ -947,14 +982,13 @@ document.getElementById("btn_totp_scan").addEventListener("click", enrollTotpSca
 // transfer) shaped by LpListUI.exportPayload (single = the object, the
 // multi = the array), then the frames loop onto the canvas.
 
-const expSec = document.getElementById("exppick");
 const expList = document.getElementById("explist");
 const expPicked = new Set();
 
 function openExport() {
   expPicked.clear();
   renderExpList();
-  expSec.classList.remove("hidden");
+  showView("exppick");
 }
 
 function renderExpList() {
@@ -1016,7 +1050,8 @@ async function renderExport() {
     scanVideo.classList.add("hidden");
     scanCanvas.classList.remove("hidden");
     scanStatus.textContent = "";
-    scanSec.classList.remove("hidden");
+    scanReturnTo = null; // the export's done — the back lands on the list
+    showView("qrscan");
     const { renderFrames } = await import("./qrft-both.js");
     const n = await renderFrames("offlinepass-export", payload, scanCanvas,
       (s) => { scanStatus.textContent = s; }, 1500);
@@ -1029,9 +1064,7 @@ async function renderExport() {
 }
 
 document.getElementById("btn_export").addEventListener("click", openExport);
-document.getElementById("btn_exp_back").addEventListener("click", () => {
-  expSec.classList.add("hidden");
-});
+document.getElementById("btn_exp_back").addEventListener("click", () => showView(null));
 document.getElementById("btn_exp_all").addEventListener("click", () => {
   for (const m of session?.manifest || []) expPicked.add(m.uuid);
   renderExpList();
@@ -1048,7 +1081,6 @@ document.getElementById("btn_exp_render").addEventListener("click", renderExport
 // whole batch merges in ONE transaction — one decrypt, one union-merge,
 // one re-encrypt, one commit, one push (the vaultWrite's shape).
 
-const impSec = document.getElementById("importsec");
 const impFile = document.getElementById("imp_file");
 let impFmt = null;        // "proton" | "google"
 let impPending = null;    // { items, label } awaiting the confirm
@@ -1056,12 +1088,12 @@ let impPending = null;    // { items, label } awaiting the confirm
 function openImport() {
   impPending = null;
   document.getElementById("imp_summary").classList.add("hidden");
-  impSec.classList.remove("hidden");
+  showView("importsec");
 }
 
 function closeImport() {
   impPending = null;
-  impSec.classList.add("hidden");
+  showView(null);
 }
 
 const impParseText = (text, mods) => impFmt === "google"
@@ -1164,7 +1196,7 @@ document.getElementById("btn_imp_google").addEventListener("click", () => {
 });
 document.getElementById("btn_imp_qrft").addEventListener("click", async () => {
   // THE QRFT OWN-FORMAT ROUTE: straight to the camera — no format step.
-  openScan("QRFT import — the phone shows the QR");
+  openScan("QRFT import — the phone shows the QR", "importsec");
   try {
     const { cameraImport } = await import("./qrft-both.js");
     const payload = await cameraImport(scanVideo,

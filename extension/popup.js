@@ -47,6 +47,10 @@ function applyMode() {
       pairbtns.classList.toggle("hidden", devices.length > 0);
     });
   }
+  // THE SEAM'S SIGNAL: the full-mode module closes its views on the
+  // switch (the editor's plaintext dies with them) — one-directional,
+  // the event only.
+  window.dispatchEvent(new Event("lp-mode-change"));
 }
 
 document.getElementById("mode_paste").addEventListener("click", async () => {
