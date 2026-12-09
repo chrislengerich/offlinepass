@@ -67,3 +67,23 @@ test("the sort chip and the action row exist (the list's full-mode affordances)"
     assert.ok(htmlIds.has(id), "the list needs #" + id);
   }
 });
+
+test("the .hidden inputs inside the .view sections hide for real", () => {
+  // The CSS order beats the class: .view input { display:block }
+  // out-specifies .hidden { display:none } — a class-hidden input in a
+  // view must carry the inline display:none (the file picker's shape)
+  // or it shows on the page.
+  for (const m of html.matchAll(/<input\b[^>]*>/g)) {
+    const tag = m[0];
+    if (tag.includes('class="') && tag.match(/class="[^"]*\bhidden\b/)) {
+      assert.ok(/style="[^"]*display:\s*none/.test(tag),
+        "a class-hidden input must carry the inline display:none: " + tag);
+    }
+  }
+});
+
+test("no duplicate ids in the popup page", () => {
+  const all = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
+  const dupes = all.filter((id, i) => all.indexOf(id) !== i);
+  assert.deepEqual(dupes, [], "the duplicate ids: " + dupes.join(", "));
+});
