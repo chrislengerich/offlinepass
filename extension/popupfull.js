@@ -1253,7 +1253,6 @@ async function forgetStore() {
 
 document.getElementById("btn_tab_vault").addEventListener("click", () => showView(null));
 document.getElementById("btn_tab_setup").addEventListener("click", openSetup);
-document.getElementById("btn_setup_back").addEventListener("click", () => showView(null));
 document.getElementById("btn_sync_now").addEventListener("click", syncNow);
 document.getElementById("btn_rerun_setup").addEventListener("click", () => {
   const q = tabId != null ? "?tab=" + tabId : "";

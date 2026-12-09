@@ -132,7 +132,7 @@ test("the ⚡/✨ rows are gone — their flow folded into the Add Entry form", 
 
 test("the Setup tab exists: the sub-nav, the sync's surface, the danger zone", () => {
   for (const id of ["fulltabs", "btn_tab_vault", "btn_tab_setup", "setup",
-    "btn_setup_back", "s_remote", "s_pat", "btn_sync_now", "btn_rerun_setup",
+    "s_remote", "s_pat", "btn_sync_now", "btn_rerun_setup",
     "setup_shared", "btn_forget_store"]) {
     assert.ok(htmlIds.has(id), "the setup surface needs #" + id);
   }
