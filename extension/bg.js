@@ -12,7 +12,22 @@
 // The activeTab grant is issued BY this click for the active tab — the
 // extension never touches a site without it.
 import { routePage, focusSurface, focusTrackedSurface, trackSurface,
-  pruneSurface } from "./lib/route.js";
+  pruneSurface, SURFACE_KEY } from "./lib/route.js";
+
+// THE WORKER'S DIAGNOSTICS: the recreate bug's second report — the
+// ledger path's behavior on the real Chromebook needs VISIBILITY, and
+// the popup's log buffer cannot see the worker. Every phase logs to
+// the service worker's console (chrome://extensions → offlinepass →
+// "service worker" → Inspect). THE VERSION STAMPS every line: a stale
+// loaded copy mimics every bug (the reload check, the manifest bump's
+// whole point).
+const VERSION = chrome.runtime.getManifest().version;
+const diag = (...a) => console.log("[offlinepass " + VERSION + "]", ...a);
+
+chrome.runtime.onInstalled.addListener(() => {
+  diag("installed/updated — the worker's start");
+  diag("storage.session available:", !!chrome.storage.session);
+});
 
 // THE SINGLE-INSTANCE + THE IN-FLIGHT LOCK: the toolbar click opens one
 // extension surface — no accumulation, no double-spawn.
@@ -55,19 +70,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 chrome.action.onClicked.addListener(async (tab) => {
-  if (opening) return; // the double-dispatch's drop — before any create
+  if (opening) { diag("the click dropped — the lock holds"); return; }
   opening = true;
   try {
     // THE TRACKED LEDGER FIRST: the ids survive the worker's
     // cold-starts (storage.session); the walk prunes the dead ones and
     // focuses the first alive (the minimized restore included).
-    if (await focusTrackedSurface(chrome) === "focused") return;
+    const ledger = await chrome.storage.session.get(SURFACE_KEY);
+    diag("the click — the ledger:", JSON.stringify(ledger[SURFACE_KEY] ?? null));
+    const walk = await focusTrackedSurface(chrome);
+    diag("the walk:", walk);
+    if (walk === "focused") return;
 
     // THE FALLBACK SCAN: the urls are visible only for the granted tab
     // (no tabs permission) — a weak net for the untracked edge cases.
     const existing = await chrome.windows.getAll({ populate: true });
     const found = existing.find((w) => (w.tabs || []).some((t) =>
       t.url && EXT_PAGES.has(new URL(t.url).pathname.slice(1))));
+    diag("the fallback scan:", found ? "matched window " + found.id : "no match");
     if (found) {
       await focusSurface(chrome.windows, found.id);
       await trackSurface(chrome, found, null);
@@ -88,9 +108,19 @@ chrome.action.onClicked.addListener(async (tab) => {
       height: page === "popup.html" ? 720 : (paired ? 720 : 800),
       focused: true,
     });
+    diag("created", page, "window", created && created.id);
     // THE RECORD: the created window joins the ledger — the next click
-    // focuses it.
+    // focuses it. THE VERIFICATION READ: a silently-failing write is
+    // the recreate's perfect recipe — the next line names it.
     await trackSurface(chrome, created, page);
+    const check = await chrome.storage.session.get(SURFACE_KEY);
+    diag("the ledger after the record:", JSON.stringify(check[SURFACE_KEY] ?? null));
+  } catch (e) {
+    // THE SILENT-ABORT HOLE CLOSED: the handler had no catch — any
+    // throw (the storage's seam, the api's shape) died unlogged and
+    // the click's behavior stayed unexplainable.
+    diag("THE CLICK'S ERROR:", e && e.message || String(e));
+    throw e;
   } finally {
     opening = false;
   }
@@ -99,5 +129,8 @@ chrome.action.onClicked.addListener(async (tab) => {
 // THE SELF-HEAL: a closed surface leaves the ledger the moment it
 // closes (the event wakes the worker — no persistent run).
 chrome.windows.onRemoved.addListener((windowId) => {
-  pruneSurface(chrome, windowId).catch(() => {});
+  diag("onRemoved", windowId);
+  pruneSurface(chrome, windowId).catch((e) => {
+    diag("the prune failed:", e && e.message || String(e));
+  });
 });
