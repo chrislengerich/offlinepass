@@ -19,7 +19,7 @@ import { loadStore, saveStore, sealStore, sealPat,
   manifestFromEnv, STORE_KEY } from "./lib/sealstore.js";
 import { createSession } from "./lib/sealsession.js";
 import { findUpsertTarget, applyEdits, newLoginItem,
-  findSimpleLoginEntry } from "./vault.js";
+  findSimpleLoginEntry, findSimpleLoginRawItem } from "./vault.js";
 
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
 // verification (the card remembers it per plug-session) — the prompt =
@@ -1261,9 +1261,15 @@ async function linkSimpleLogin() {
     const domains = await sl.aliasDomains(key);
     const note = "Created via offlinepass (SimpleLogin)" +
       (domains.length ? "\nSimpleLogin alias domains: " + domains.join(", ") : "");
-    const existing = findSimpleLoginEntry(session?.manifest);
     const { upsertItem } = await import("./vault.js");
     await vaultWrite((env) => {
+      // THE UUID REUSE = THE ENV'S LOOKUP (the freshly decrypted
+      // envelope is the authoritative source — the session's cached
+      // manifest may be null (the Setup opens before the touch) or
+      // stale, and a wrong uuid mints a DUPLICATE SL item whose old
+      // key the alias chain might pick up — the same-env rule the
+      // saveAdd's findUpsertTarget already follows).
+      const slRaw = findSimpleLoginRawItem(env);
       const item = newLoginItem({
         name: "SimpleLogin API",
         email: info.email,
@@ -1271,7 +1277,7 @@ async function linkSimpleLogin() {
         urls: ["https://app.simplelogin.io"],
         note,
       });
-      if (existing) item.data.metadata.itemUuid = existing.uuid;
+      if (slRaw) item.data.metadata.itemUuid = slRaw.data.metadata.itemUuid;
       upsertItem(env, item);
     });
     log(`SimpleLogin linked (${info.email}) — the api key stores as a vault item.`);

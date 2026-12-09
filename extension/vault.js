@@ -114,6 +114,21 @@ export function findSimpleLoginEntry(manifest) {
     (m.urls || []).some((u) => isSimpleLoginUrl(u))) || null;
 }
 
+/** THE SL LINK ITEM over the RAW ENV (the write-side lookup): the
+ *  freshly decrypted envelope is the AUTHORITATIVE source for the
+ *  relink's uuid reuse — the session's cached manifest may be null
+ *  (the Setup opens before the sheet's touch) or stale, and a wrong
+ *  uuid here mints a DUPLICATE SL item whose old key the alias chain
+ *  might pick up. The tombstoned item still reports (the deliberate
+ *  re-link RESURRECTS it — upsertItem clears the tombstone; the
+ *  Android's relink = the same uuid, the update in place). */
+export function findSimpleLoginRawItem(env) {
+  const deleted = new Set((env?.deletedItemUuids) || []);
+  return ((env?.vaults?.local?.items) || [])
+    .find((it) => !deleted.has(it.data?.metadata?.itemUuid) &&
+      (it.data?.content?.urls || []).some((u) => isSimpleLoginUrl(u))) || null;
+}
+
 /** THE DETAIL SAVE'S FIELD MAP (extracted from the popup): the edits
  *  land on the RAW item — the name falls back to the item's OWN (a
  *  blanked field is not a rename), the urls/totpUri arrive already

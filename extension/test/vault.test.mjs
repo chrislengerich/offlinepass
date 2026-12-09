@@ -291,7 +291,8 @@ test("newLoginItem: the Proton shape, the blank uuid (upsertItem assigns)", () =
 
 // -- THE SL LINK MARKER (the Android's ONE predicate, ported) ---------
 
-import { isSimpleLoginUrl, findSimpleLoginEntry } from "../vault.js";
+import { isSimpleLoginUrl, findSimpleLoginEntry,
+  findSimpleLoginRawItem } from "../vault.js";
 
 test("isSimpleLoginUrl: the parsed host == app.simplelogin.io (www-stripped), the exact rule", () => {
   assert.ok(isSimpleLoginUrl("https://app.simplelogin.io"),
@@ -318,4 +319,47 @@ test("findSimpleLoginEntry: the manifest's metas scan, null when unlinked", () =
   assert.equal(findSimpleLoginEntry([{ uuid: "u-1", urls: [] }]), null);
   assert.equal(findSimpleLoginEntry([]), null);
   assert.equal(findSimpleLoginEntry(undefined), null);
+});
+
+// -- THE RELINK'S UUID SOURCE (the write-side lookup — the freshly
+//    decrypted env is the authoritative source; the session's cached
+//    manifest may be null or stale and a wrong uuid mints a DUPLICATE
+//    SL item) ----------------------------------------------------------
+
+test("findSimpleLoginRawItem: the env's SL item found by the marker URL", () => {
+  const env = { rev: 1, deletedItemUuids: [], vaults: { local: { items: [
+    loginItem("u-1", "GitHub", { username: "ko", urls: ["https://github.com"] }),
+    loginItem("u-sl", "SimpleLogin API", { username: "", email: "ko@sl.io",
+      password: "the-key", urls: ["https://app.simplelogin.io"] }),
+  ] } } };
+  const t = findSimpleLoginRawItem(env);
+  assert.equal(t.data.metadata.itemUuid, "u-sl",
+    "the relink reuses the ENV's uuid — not the cached manifest's guess");
+  // The marker's exact rule applies to the raw items too.
+  const tight = { rev: 1, deletedItemUuids: [], vaults: { local: { items: [
+    loginItem("u-old", "SimpleLogin", { urls: ["https://simplelogin.io"] }),
+  ] } } };
+  assert.equal(findSimpleLoginRawItem(tight), null,
+    "the bare registrable domain is not the marker (the exact rule)");
+});
+
+test("findSimpleLoginRawItem: the tombstoned SL item still reports — the deliberate relink resurrects", () => {
+  const env = { rev: 3, deletedItemUuids: ["u-sl"], vaults: { local: { items: [
+    loginItem("u-sl", "SimpleLogin API", { urls: ["https://app.simplelogin.io"] }),
+  ] } } };
+  const t = findSimpleLoginRawItem(env);
+  assert.equal(t.data.metadata.itemUuid, "u-sl",
+    "the reuse rides the tombstoned uuid — upsertItem clears the tombstone " +
+    "(the resurrection IS the deliberate re-link; a fresh uuid would leave " +
+    "the tombstone + a duplicate)");
+});
+
+test("findSimpleLoginRawItem: no SL item → null (the fresh link mints a new uuid)", () => {
+  const env = { rev: 1, deletedItemUuids: [], vaults: { local: { items: [
+    loginItem("u-1", "GitHub", { urls: ["https://github.com"] }),
+  ] } } };
+  assert.equal(findSimpleLoginRawItem(env), null);
+  assert.equal(findSimpleLoginRawItem({ rev: 1, deletedItemUuids: [],
+    vaults: { local: { items: [] } } }), null);
+  assert.equal(findSimpleLoginRawItem(null), null);
 });
