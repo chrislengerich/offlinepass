@@ -163,3 +163,31 @@ the card's LED; the status line narrates each one.
       them), the new ride in
 - [ ] The wrong format picked (a CSV parsed as Proton) → the honest
       "not a plaintext …" status, NO commit
+
+### 5g. The Add Entry's Save & fill + the Setup tab (the round 2)
+
+- [ ] The ⚡/✨ rows are GONE from the list (the search, the entries, the
+      Add/Export/Import row only)
+- [ ] Add entry from a site's tab: the Save & fill button visible; the
+      save commits (+ pushes) AND the generated password fills the tab
+      in one step; from a non-tab context the button is absent
+- [ ] The alias button's title names the two credentials (the SL key +
+      a touch for the alias; the PAT for the push)
+- [ ] The sub-nav Vault | Setup rides the full mode only; the list is
+      the landing view
+- [ ] Setup: the repo's url line; the PAT's state line (sealed vs the
+      legacy token); the Sync now → the fresh list lands (a touch for
+      the manifest) and the PAT's line repaints
+- [ ] The card's rows (the self-test, the release toggle + the logs,
+      the docs) PARK in the Setup while the full mode is active; the
+      paste mode's switch puts them back at the bottom (the same
+      nodes — the checkbox's state survives the move)
+- [ ] The danger zone: Forget the sealed store → the confirm names the
+      dead state; after, the gate's "needs its first setup" banner
+      shows; the guided setup re-seals and the vault returns intact
+      (the repo's data untouched)
+- [ ] THE TOOLBAR's SINGLE-INSTANCE: the surface open (any mode) → the
+      toolbar click FOCUSES it (a minimized window restores first); a
+      closed surface → the create; the second click never spawns a
+      second window (the dead-scan bug's fix — the tracked id in the
+      session storage, no tabs permission added)

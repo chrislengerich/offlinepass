@@ -84,7 +84,9 @@ the first sync seals the store (the manifest + the per-item secrets,
 encrypted to the repo's recipients — no plaintext at rest, the card is
 the only key).
 
-The popup's views (each hides the list; the back returns to it):
+The popup's views (each hides the list; the back returns to it). The
+sub-nav (**Vault | Setup**) rides the full mode only — the vault list is
+the main view; the Setup carries the administrative surface:
 
 - **The list** — the site-matched entries first, then all: the
   all-words search over name/username/email/URLs (the note is sealed —
@@ -96,11 +98,15 @@ The popup's views (each hides the list; the back returns to it):
   LIVE TOTP code (the 1s tick + the countdown), the regen, the fill
   (from the already-revealed field — no second touch), the save, the
   delete. The secret half arrives with ONE touch; closing clears it.
-- **The add entry** — the URL, the email (+ the real SimpleLogin
-  alias when the SL item is linked — it lands in the email field),
-  the username, the generated password (regen, show/hide), the notes.
-  The save rides the site+identity upsert: a same-site same-identity
-  entry updates.
+- **The add entry** — the URL (pre-filled from the tab's host), the
+  email (+ the real SimpleLogin alias when the SL item is linked — it
+  lands in the email field; the alias call uses the SL entry's key and
+  a touch — the SimpleLogin API, NOT the PAT), the username, the
+  generated password (regen, show/hide), the notes. **Save** rides the
+  site+identity upsert (a same-site same-identity entry updates);
+  **Save & fill** (only when the popup was opened from a site's tab)
+  adds the one-step signup move: the in-memory password fills the open
+  tab right after the commit — no extra touch.
 - **The export** — the checkbox picker (picking costs no touch; the
   select-all starts OFF), the render = ONE full-vault decrypt for the
   whole selection, the QRFT frames looped on the canvas for the
@@ -115,6 +121,19 @@ The popup's views (each hides the list; the back returns to it):
 - **The TOTP enrollment** — the camera scan of an otpauth:// QR
   (or the paste into the field) pre-fills the URI; it never saves
   alone — the Save commits it after the review.
+- **The Setup tab** — the administrative surface:
+  - *The sync*: the repo's remote displayed, the PAT's state line
+    (sealed = one touch unwraps it at the sync; the legacy token =
+    it seals at the next sync), **Sync now** (fetch + merge + push +
+    re-seal — the vault's writes push through the PAT), **Re-run the
+    guided setup**.
+  - *The card & the diagnostics*: the self-test, the release-card
+    toggle and the logs — the paste mode's bottom rows PARK here while
+    the full mode is active (the same nodes, one wiring).
+  - *The danger zone*: **Forget the sealed store on this device** —
+    the confirm names what dies (the sealed cache, the repo config,
+    the sealed PAT); the vault stays in the repo and the guided setup
+    re-seals on the next run.
 
 Writes share one shape (`vaultWrite`): one decrypt (a touch) → the
 mutation → the re-encrypt/commit/push (the sealed PAT) → the re-seal
