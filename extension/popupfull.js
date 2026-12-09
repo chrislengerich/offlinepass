@@ -297,7 +297,12 @@ async function openSheet() {
 let sortByModified = false;
 
 function renderList(query = "") {
-  const rows = window.LpListUI.order(session ? session.manifest : [],
+  // THE NULL-MANIFEST GUARD: the session exists BEFORE its manifest —
+  // createSession's cache stays null until the ensureManifest touch
+  // settles; any renderList in that window (the Vault tab's click, the
+  // showView's return) must see an empty list, not null.length.
+  const manifest = session?.manifest || [];
+  const rows = window.LpListUI.order(manifest,
     { query, pageHost, sortByModified, match: window.LpMatch });
 
   vaultList.textContent = "";
@@ -350,7 +355,7 @@ function renderList(query = "") {
       : "The vault is empty.";
     vaultList.append(none);
   }
-  const n = session ? session.manifest.length : 0;
+  const n = manifest.length;
   vaultHead.textContent = (q ? `Matches (${rows.length})` :
     (pageHost ? `The vault for ${pageHost}` : "The vault")) +
     ` — ${n} entries:`;
@@ -1011,7 +1016,7 @@ function renderExpList() {
 }
 
 function paintExpCount() {
-  const n = session?.manifest.length || 0;
+  const n = session?.manifest?.length || 0;
   document.getElementById("exp_count").textContent = expPicked.size
     ? `${expPicked.size} of ${n} selected` : `Nothing selected (${n} entries)`;
   const btn = document.getElementById("btn_exp_render");
