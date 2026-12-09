@@ -203,6 +203,22 @@ async function pageHostOf() {
   } catch (e) { return null; }
 }
 
+/** THE ONBOARD'S SPAWN (the ledger-tracked): the guided-setup window
+ *  joins the surfaces ledger so the toolbar SURFACES it instead of
+ *  spawning another window over it. */
+async function openOnboard() {
+  const q = tabId != null ? "?tab=" + tabId : "";
+  const create = () => chrome.windows.create({ url: "onboard.html" + q,
+    type: "normal", width: 560, height: 800, focused: true });
+  try {
+    const { trackSurface } = await import("./lib/route.js");
+    const created = await create();
+    await trackSurface(chrome, created, "onboard.html");
+  } catch (e) {
+    create(); // the storage seam broke — the spawn still serves
+  }
+}
+
 /** The setup gate: no sealed store AND no repo config = the first run —
  *  the GUIDED onboarding (the Android GetStarted's shape: the repo →
  *  the key → the sync+seal), not the app page's power surface. The
@@ -220,10 +236,8 @@ async function gateOrRun() {
     vaultHead.textContent = "Full mode — needs its first setup:";
     const btn = document.createElement("button");
     btn.textContent = "Set up full mode (the guided flow)";
-    btn.onclick = () => {
-      const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "onboard.html" + q, type: "normal",
-        width: 560, height: 800, focused: true });
+    btn.onclick = async () => {
+      await openOnboard();
       window.close();
     };
     vaultList.textContent = "";
@@ -239,10 +253,8 @@ async function gateOrRun() {
     vaultHead.textContent = "Full mode — the repo exists, the store doesn't:";
     const btn = document.createElement("button");
     btn.textContent = "Finish the setup (the guided flow)";
-    btn.onclick = () => {
-      const q = tabId != null ? "?tab=" + tabId : "";
-      chrome.windows.create({ url: "onboard.html" + q, type: "normal",
-        width: 560, height: 800, focused: true });
+    btn.onclick = async () => {
+      await openOnboard();
       window.close();
     };
     vaultList.textContent = "";
@@ -1254,11 +1266,7 @@ async function forgetStore() {
 document.getElementById("btn_tab_vault").addEventListener("click", () => showView(null));
 document.getElementById("btn_tab_setup").addEventListener("click", openSetup);
 document.getElementById("btn_sync_now").addEventListener("click", syncNow);
-document.getElementById("btn_rerun_setup").addEventListener("click", () => {
-  const q = tabId != null ? "?tab=" + tabId : "";
-  chrome.windows.create({ url: "onboard.html" + q, type: "normal",
-    width: 560, height: 800, focused: true });
-});
+document.getElementById("btn_rerun_setup").addEventListener("click", openOnboard);
 document.getElementById("btn_forget_store").addEventListener("click", forgetStore);
 
 // -- the wiring ------------------------------------------------------------

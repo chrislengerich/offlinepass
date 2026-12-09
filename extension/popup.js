@@ -81,10 +81,21 @@ function openWindow(page) {
   const resolveTab = urlTab != null
     ? Promise.resolve({ id: parseInt(urlTab, 10) })
     : new Promise((res) => chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => res(tabs && tabs[0] ? tabs[0] : {})));
-  resolveTab.then((t) => {
+  resolveTab.then(async (t) => {
     const tabId = t && t.id != null ? t.id : null;
     const url = page + (tabId != null ? "?tab=" + tabId : "");
-    chrome.windows.create({ url, type: "popup", width: 560, height: 720, focused: true });
+    // THE LEDGER: the created surface window joins it BEFORE this
+    // popup closes — the untracked scan window was the recreate bug's
+    // hole (the slot pointed at the dead popup while the scan sat
+    // open, so every toolbar click spawned a fresh window).
+    try {
+      const { trackSurface } = await import("./lib/route.js");
+      const created = await chrome.windows.create({ url, type: "popup",
+        width: 560, height: 720, focused: true });
+      await trackSurface(chrome, created, page);
+    } catch (e) {
+      chrome.windows.create({ url, type: "popup", width: 560, height: 720, focused: true });
+    }
     window.close();
   });
 }

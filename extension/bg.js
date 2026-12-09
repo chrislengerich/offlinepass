@@ -11,7 +11,8 @@
 // happens inside it (the popup's mode bar, the scan window's cards).
 // The activeTab grant is issued BY this click for the active tab — the
 // extension never touches a site without it.
-import { routePage, focusSurface, SURFACE_KEY } from "./lib/route.js";
+import { routePage, focusSurface, focusTrackedSurface, trackSurface,
+  pruneSurface } from "./lib/route.js";
 
 // THE SINGLE-INSTANCE + THE IN-FLIGHT LOCK: the toolbar click opens one
 // extension surface — no accumulation, no double-spawn.
@@ -57,14 +58,10 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (opening) return; // the double-dispatch's drop — before any create
   opening = true;
   try {
-    // THE TRACKED SURFACE FIRST: the id survives the worker's
-    // cold-starts (storage.session); the focus restores a minimized
-    // window (the state first, then the focus).
-    const { [SURFACE_KEY]: surface } = await chrome.storage.session.get(SURFACE_KEY);
-    if (surface && surface.id != null) {
-      if (await focusSurface(chrome.windows, surface.id) === "focused") return;
-      await chrome.storage.session.remove(SURFACE_KEY); // the stale id
-    }
+    // THE TRACKED LEDGER FIRST: the ids survive the worker's
+    // cold-starts (storage.session); the walk prunes the dead ones and
+    // focuses the first alive (the minimized restore included).
+    if (await focusTrackedSurface(chrome) === "focused") return;
 
     // THE FALLBACK SCAN: the urls are visible only for the granted tab
     // (no tabs permission) — a weak net for the untracked edge cases.
@@ -73,7 +70,7 @@ chrome.action.onClicked.addListener(async (tab) => {
       t.url && EXT_PAGES.has(new URL(t.url).pathname.slice(1))));
     if (found) {
       await focusSurface(chrome.windows, found.id);
-      await chrome.storage.session.set({ [SURFACE_KEY]: { id: found.id, page: null } });
+      await trackSurface(chrome, found, null);
       return;
     }
 
@@ -91,11 +88,16 @@ chrome.action.onClicked.addListener(async (tab) => {
       height: page === "popup.html" ? 720 : (paired ? 720 : 800),
       focused: true,
     });
-    // THE TRACKING: the created window's id — the next click focuses.
-    if (created && created.id != null) {
-      await chrome.storage.session.set({ [SURFACE_KEY]: { id: created.id, page } });
-    }
+    // THE RECORD: the created window joins the ledger — the next click
+    // focuses it.
+    await trackSurface(chrome, created, page);
   } finally {
     opening = false;
   }
+});
+
+// THE SELF-HEAL: a closed surface leaves the ledger the moment it
+// closes (the event wakes the worker — no persistent run).
+chrome.windows.onRemoved.addListener((windowId) => {
+  pruneSurface(chrome, windowId).catch(() => {});
 });
