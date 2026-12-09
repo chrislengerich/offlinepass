@@ -5,6 +5,9 @@
   <title>linuxpass</title>
   <style>
     body { font-family: Arial, sans-serif; width: 300px; margin: 0; padding: 12px; background: #16181d; color: #eee; }
+    /* THE FULL MODE'S ROOM: the window is 560 wide (the bg's create) —
+       the vault's views use it; the paste mode keeps the narrow shape. */
+    body.fullmode { width: 536px; }
     h1 { font-size: 1.1rem; margin: 0 0 10px; }
     .dev { font-size: 0.8rem; color: #9fe29f; margin-bottom: 10px; }
     .dev.none { color: #ffd75e; }
@@ -43,7 +46,11 @@
   <div id="dev" class="dev none pasteonly">No security key paired yet.</div>
   <div id="devlist" class="pasteonly"></div>
   <div id="vault" class="hidden">
-    <div id="vault_head" class="sechead">The vault:</div>
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+      <div id="vault_head" class="sechead" style="flex:1;margin:0;">The vault:</div>
+      <button id="btn_sort" class="secondary" style="width:auto;margin:0;padding:3px 8px;font-size:0.7rem;"
+        title="The sort: the name ascending, or the modified-newest tiebreak (the Android's chip).">Name only</button>
+    </div>
     <input id="vaultsearch" type="search"
       placeholder="Search the vault (name, username, URL)…"
       style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:7px 8px;font-size:0.85rem;background:#1d2027;color:#eee;border:1px solid #3a3f4a;border-radius:6px;" />
@@ -65,6 +72,7 @@
   <a href="#" id="lnk_docs">docs/extension-protocol.md in the repo</a>
   <script src="lib/store.js"></script>
   <script src="lib/match.js"></script>
+  <script src="lib/listui.js"></script>
   <script src="lib/lightning-fs.min.js"></script>
   <script src="lib/isogit.umd.min.js"></script>
   <script src="lib/isogit-http.umd.js"></script>

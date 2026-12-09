@@ -29,11 +29,13 @@ function applyMode() {
   const pairbtns = document.getElementById("pairbtns");
   const pasteOnly = document.querySelectorAll(".pasteonly");
   if (mode === "full") {
+    document.body.classList.add("fullmode");
     vault.classList.remove("hidden");
     scan.classList.add("hidden");
     pairbtns.classList.add("hidden");
     pasteOnly.forEach((el) => el.classList.add("hidden"));
   } else {
+    document.body.classList.remove("fullmode");
     pasteOnly.forEach((el) => el.classList.remove("hidden"));
     vault.classList.add("hidden");
     scan.classList.remove("hidden");

@@ -48,6 +48,10 @@ export function splitItem(raw) {
       email: content.itemEmail ?? "",
       urls: Array.isArray(content.urls) ? content.urls : [],
       modifyTime: content.modifyTime ?? 0,
+      // THE TOTP MARKER (the Android's ⏱): the boolean rides the PUBLIC
+      // metadata — the presence, never the secret — so the list shows
+      // the marker (and the detail's live code) with zero card ops.
+      totp: !!content.totpUri,
     },
     secret: {
       password: content.password ?? "",

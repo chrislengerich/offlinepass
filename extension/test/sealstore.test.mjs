@@ -163,8 +163,17 @@ test("the split helper: the metadata and the secret halves", () => {
     },
   });
   assert.deepEqual(meta, { uuid: "u-9", name: "S", username: "the-user",
-    email: "e@x", urls: ["https://s"], modifyTime: 5 });
+    email: "e@x", urls: ["https://s"], modifyTime: 5, totp: false });
   assert.deepEqual(secret, { password: "the-pw", note: "the note", totpUri: "" });
   assert.ok(!JSON.stringify(meta).includes("the-pw"),
     "the metadata half must not carry the secret");
+  // THE TOTP MARKER: the presence rides the public metadata (the ⏱);
+  // the URI itself stays in the secret half.
+  const withTotp = splitItem({
+    data: { metadata: { itemUuid: "u-t", name: "T" },
+      content: { totpUri: "otpauth://totp/x?secret=ABC" } },
+  });
+  assert.equal(withTotp.meta.totp, true);
+  assert.ok(!JSON.stringify(withTotp.meta).includes("otpauth"),
+    "the marker = the boolean, never the URI");
 });

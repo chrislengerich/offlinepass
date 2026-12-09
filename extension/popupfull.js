@@ -270,24 +270,21 @@ async function openSheet() {
 }
 
 /** THE LIST'S RENDER: the site-ranked, filtered, count-headed — the
- *  extracted from openSheet so the search re-renders without the card.
- *  [query] = the case-insensitive substring over name/username/urls. */
+ *  rules live in lib/listui.js (the pure, the tested): the all-words
+ *  search (the name/username/email/urls — the note is sealed, the
+ *  search stays metadata-only), the site-match-first when a host is
+ *  captured and the query empty, the name ascending, the modified
+ *  tiebreak on the chip's ask. The re-render runs off the session-
+ *  cached manifest — zero card ops. */
+let sortByModified = false;
+
 function renderList(query = "") {
-  const q = (query || "").trim().toLowerCase();
-  const manifest = session ? session.manifest : [];
-  const ranked = manifest
-    .filter((entry) => !q ||
-      [entry.name, entry.username, ...(entry.urls || [])]
-        .some((s) => String(s || "").toLowerCase().includes(q)))
-    .map((entry) => ({ entry, hit: pageHost && !q
-      ? window.LpMatch.rank(entry, pageHost) : 0 }))
-    .sort((a, b) => (b.hit - a.hit) ||
-      (b.entry.modifyTime - a.entry.modifyTime) ||
-      a.entry.name.localeCompare(b.entry.name));
+  const rows = window.LpListUI.order(session ? session.manifest : [],
+    { query, pageHost, sortByModified, match: window.LpMatch });
 
   vaultList.textContent = "";
   let inMatched = false;
-  for (const { entry, hit } of ranked) {
+  for (const { entry, hit } of rows) {
     if (hit && !inMatched) {
       const section = document.createElement("div");
       section.className = "sechead";
@@ -307,33 +304,57 @@ function renderList(query = "") {
     const row = document.createElement("button");
     row.className = "secondary";
     row.style.cssText = "flex:1;margin:0;text-align:left;";
-    row.textContent = entry.name + (entry.username ? " — " + entry.username : "");
+    // THE TWO-LINE ROW: the name — identity on the first, the modified
+    // stamp + the ⏱ marker (the PUBLIC boolean — never the URI) on the
+    // second — the Android's supporting text.
+    const line1 = document.createElement("div");
+    line1.textContent = entry.name + (entry.username ? " — " + entry.username : "");
+    const line2 = document.createElement("div");
+    line2.style.cssText = "font-size:0.68rem;color:#8b93a3;font-weight:normal;";
+    const stamp = window.LpListUI.modifiedText(entry.modifyTime);
+    line2.textContent = (stamp ? "Modified " + stamp : "") +
+      (entry.totp ? (stamp ? "  ·  ⏱" : "⏱") : "");
+    row.append(line1, line2);
     row.onclick = () => pick(entry);
     const editBtn = document.createElement("button");
     editBtn.className = "secondary";
     editBtn.style.cssText = "width:34px;margin:0;padding:6px 0;";
-    editBtn.title = "Update the password";
+    editBtn.title = "Details";
     editBtn.textContent = "✎";
     editBtn.onclick = () => updatePassword(entry);
-    const delBtn = document.createElement("button");
-    delBtn.className = "secondary";
-    delBtn.style.cssText = "width:34px;margin:0;padding:6px 0;";
-    delBtn.title = "Delete the entry";
-    delBtn.textContent = "🗑";
-    delBtn.onclick = () => deleteEntry(entry);
-    rowWrap.append(row, editBtn, delBtn);
+    rowWrap.append(row, editBtn);
     vaultList.append(rowWrap);
   }
-  if (!ranked.length) {
+  if (!rows.length) {
     const none = document.createElement("div");
     none.className = "sechead";
     none.textContent = q ? `No entries match "${query.trim()}".` : "The vault is empty.";
     vaultList.append(none);
   }
   const n = session ? session.manifest.length : 0;
-  vaultHead.textContent = (q ? `Matches (${ranked.length})` :
+  vaultHead.textContent = (q ? `Matches (${rows.length})` :
     (pageHost ? `The vault for ${pageHost}` : "The vault")) +
     ` — ${n} entries:`;
+}
+
+// THE SORT CHIP: the persisted toggle (the Android's pref) — the name
+// ascending by default, the modified-newest tiebreak when on.
+{
+  const btn = document.getElementById("btn_sort");
+  chrome.storage.local.get("sortByModified", (v) => {
+    sortByModified = v.sortByModified === true;
+    paintSort();
+  });
+  function paintSort() {
+    btn.textContent = sortByModified ? "Modified ↓" : "Name only";
+  }
+  btn.addEventListener("click", () => {
+    sortByModified = !sortByModified;
+    chrome.storage.local.set({ sortByModified });
+    paintSort();
+    const search = document.getElementById("vaultsearch");
+    renderList(search ? search.value : "");
+  });
 }
 
 /** PUSH 2: the picked entry's secret decrypt → the fill → the wipe. */
