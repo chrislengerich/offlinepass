@@ -77,11 +77,7 @@
       placeholder="Search the vault (name, username, URL)…"
       style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:7px 8px;font-size:0.85rem;background:#1d2027;color:#eee;border:1px solid #3a3f4a;border-radius:6px;" />
     <div id="vaultlist"></div>
-    <div class="frow" style="margin-top:8px;">
-      <button id="btn_addentry" style="flex:1;margin:0;">Add entry</button>
-      <button id="btn_export" class="secondary" style="width:auto;margin:0;">Export…</button>
-      <button id="btn_import" class="secondary" style="width:auto;margin:0;">Import…</button>
-    </div>
+    <button id="btn_addentry" style="margin-top:8px;">Add entry</button>
   </div>
   <!-- THE ADD ENTRY (the Android's AddEntryScreen): the URL, the email
        (+ the SimpleLogin alias button when the SL item is linked), the
@@ -183,7 +179,14 @@
     <button id="btn_sync_now" class="secondary">Sync now (fetch + merge + push + re-seal)</button>
     <button id="btn_rerun_setup" class="secondary">Re-run the guided setup</button>
     <div class="sechead">The card &amp; the diagnostics</div>
+    <div class="hint">The self-test runs the fixed wire-format vectors
+      against the phone's crypto contract — the HKDF/ECDH/AES-GCM chain,
+      the QRFT chunking, the PQ layer. No card needed; a failure here
+      means the extension and the Android app disagree on the protocol.</div>
     <div id="setup_shared"></div>
+    <div class="sechead">The vault's data</div>
+    <button id="btn_export" class="secondary">Export… (the QRFT for the phone)</button>
+    <button id="btn_import" class="secondary">Import… (the Proton/Google CSV, or the phone's QRFT)</button>
     <div class="sechead" style="color:#ffd75e;">The danger zone</div>
     <button id="btn_forget_store" class="secondary" style="border:1px solid #b34040;">Forget the sealed store on this device</button>
     <div class="hint">The local sealed cache + the repo config + the sealed PAT die here. The vault stays in the repo — the guided setup re-seals on the next run.</div>

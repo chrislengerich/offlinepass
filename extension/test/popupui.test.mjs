@@ -62,9 +62,24 @@ test("the classic globals the full mode needs are loaded by the page", () => {
 });
 
 test("the sort chip and the action row exist (the list's full-mode affordances)", () => {
-  for (const id of ["btn_sort", "btn_addentry", "btn_export", "btn_import",
+  for (const id of ["btn_sort", "btn_addentry",
     "vaultsearch", "vaultlist", "vault_head"]) {
     assert.ok(htmlIds.has(id), "the list needs #" + id);
+  }
+  // THE LIST STAYS PURE: the export/import live in the Setup tab's
+  // "The vault's data" section (the administrative surface) — the
+  // vault's slice (up to the add-entry's comment) carries neither.
+  const vaultSlice = html.slice(html.indexOf('id="vault"'),
+    html.indexOf("<!-- THE ADD ENTRY"));
+  assert.ok(vaultSlice.includes("btn_addentry"), "the list keeps Add entry");
+  for (const gone of ["btn_export", "btn_import"]) {
+    assert.ok(!vaultSlice.includes(gone),
+      "#" + gone + " left the list — it lives in the Setup tab now");
+  }
+  const setupIdx = html.indexOf('id="setup"');
+  for (const id of ["btn_export", "btn_import"]) {
+    assert.ok(html.indexOf('id="' + id + '"') > setupIdx,
+      "#" + id + " sits in the Setup section");
   }
 });
 

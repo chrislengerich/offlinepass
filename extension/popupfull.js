@@ -961,6 +961,13 @@ const expList = document.getElementById("explist");
 const expPicked = new Set();
 
 function openExport() {
+  // THE SHEET'S GATE: the picker renders off the session's cached
+  // manifest — without the push-1 touch it would be a silent empty
+  // list; the honest line names the touch instead.
+  if (!session?.manifest) {
+    log("the vault's sheet isn't open — the export needs the manifest (a touch); reopen the vault tab");
+    return;
+  }
   expPicked.clear();
   renderExpList();
   showView("exppick");
