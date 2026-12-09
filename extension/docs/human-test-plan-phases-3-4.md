@@ -270,3 +270,11 @@ the card's LED; the status line narrates each one.
       ADMIN PIN is NEVER requested (the APDU whitelist's pin)
 - [ ] THE TOGGLE'S REMOVAL: the "Release card on exit" checkbox is
       GONE (the envelope made it moot) — the Logs button remains
+- [ ] THE SOFTWARE-PINNED CARD SURFACE (the sim's summary): the APDU
+      whitelist behavioral (the sim's log — the admin/keygen/reset/
+      sign/lifecycle NEVER sent), the pin's once-per-plug (the second
+      decrypt = zero verify APDUs), the burn-guard (the wrong pin = one
+      prompt per envelope, the same-instance retry = zero), the
+      seal↔card loop (the store's blobs open through the sim), the
+      vaultWrite's arbitration split (the decrypt enabled, the push
+      disabled) — the LIVE walk confirms what the sims already assert

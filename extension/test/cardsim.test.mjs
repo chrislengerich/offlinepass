@@ -38,6 +38,7 @@ const { OpenPgpCard } = await import("../card/openpgp.js");
 const { setPinPrompt } = await import("../card/openpgp.js");
 const { withConnector } = await import("../card/transport.js");
 const { decryptWithCard } = await import("../card/decrypt.js");
+const { sealStore } = await import("../lib/sealstore.js");
 const { rsaRecipient, envelopeTo } = await import("./fakecard.mjs");
 const { OpenPgpCardSim } = await import("./cardsim.mjs");
 const { serialize } = await import("../vault.js");
@@ -131,4 +132,67 @@ test("the sim's SECOND decrypt: ZERO verify APDUs (the card remembers)", async (
   assert.equal(sim.verifyCount, afterFirst,
     "the SECOND decrypt sent ZERO verify APDUs — the pin's spam is dead " +
     "(the card hardware's remembered PW1, the lazy verify's silence)");
+});
+
+test("the burn-guard: the wrong pin = ONE prompt per envelope; the same-instance retry = zero", async () => {
+  // THE MEASURED LOCK: each verify APDU decrements the counter — the
+  // guessing loop burns the card toward its lock. The REAL
+  // ensureDecVerified's guard (one prompt per INSTANCE) through the
+  // sim: the wrong pin → 63C3 → the named failure; the SAME instance's
+  // second decryptWithCard prompts ZERO times (the retry = the
+  // re-plug, the fresh transport).
+  const recipient = await rsaRecipient();
+  const sim = buildSim(recipient);
+  sim.pin = "123456";                  // the card's truth
+  const blob = await envelopeTo([recipient], PAYLOAD);
+  let prompts = 0;
+  setPinPrompt(async () => { prompts++; return "0000"; });   // the USER's wrong guess
+
+  await withConnector(async (transport) => {
+    const card = new OpenPgpCard(transport);
+    await card.select();
+    // The FIRST decryptWithCard: the 6982 → ONE prompt → the WRONG pin
+    // ("0000" ≠ the card's "123456") → 63C3 → the failure propagates
+    // (the loop aborts — no second verify against the counter).
+    await assert.rejects(() => decryptWithCard(blob, card, () => {}),
+      (e) => e.sw === 0x63c3 || /63c3|pin/i.test(e.message || ""));
+    assert.equal(sim.verifyCount, 1, "exactly ONE verify APDU against the counter");
+    assert.equal(prompts, 1, "exactly ONE prompt cycle");
+    // The SAME instance's second call: the burn-guard's
+    // __pw1Prompted = false-returning — the retry = the re-plug.
+    await assert.rejects(() => decryptWithCard(blob, card, () => {}));
+    assert.equal(prompts, 1, "the instance's guard: NO second prompt");
+    assert.equal(sim.verifyCount, 1, "NO second verify APDU");
+    return true;
+  }, () => {}, async () => ({ xfrBlock: (apdu) => sim.xfr(apdu) }));
+});
+
+test("THE FULL CIRCLE: sealStore's blobs open through the card sim", async () => {
+  const recipient = await rsaRecipient();
+  const sim = buildSim(recipient);
+  const recipients = [recipient.key.publicKey];
+  const env = { rev: 4, deletedItemUuids: [], vaults: { local: { items: [
+    { itemId: "u-s", shareId: "local", state: 1,
+      data: { type: "login", metadata: { name: "Sealed Entry", itemUuid: "u-s",
+        note: "the sealed note" },
+        content: { itemUsername: "ko", itemEmail: "", password: "the-sealed-pw",
+          urls: ["https://sealed.example"], totpUri: "", modifyTime: 9 } } },
+  ] } } };
+  setPinPrompt(async () => "123456");
+  const store = await sealStore(env, recipients);
+  // The SIM opens the store's manifest blob AND the per-item secret —
+  // the seal↔card loop closed (the two suites' opposite ends meet).
+  await withConnector(async (transport) => {
+    const card = new OpenPgpCard(transport);
+    await card.select();
+    const manifest = await (await import("../lib/sealstore.js"))
+      .unsealManifest(store, card, () => {});
+    assert.equal(manifest.length, 1);
+    assert.equal(manifest[0].name, "Sealed Entry");
+    const sec = await (await import("../lib/sealstore.js"))
+      .unsealSecret(store, "u-s", card, () => {});
+    assert.equal(sec.password, "the-sealed-pw");
+    assert.equal(sec.note, "the sealed note");
+    return true;
+  }, () => {}, async () => ({ xfrBlock: (apdu) => sim.xfr(apdu) }));
 });

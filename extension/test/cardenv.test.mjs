@@ -104,3 +104,16 @@ test("the envelope: the readiness race — the delivery errors, then the pong", 
   assert.ok(pings.length >= 3,
     "the ping retried past the startup race (" + pings.length + " pings)");
 });
+
+test("the readiness probe ADVISES, never blocks (the all-pings-fail → the open still runs)", async () => {
+  // The WebUSB route may still serve when the Connector's dead — the
+  // probe's exhaustion must NOT hard-gate the open.
+  connectorState = false;
+  pongFailures = 99;
+  managementCalls.length = 0;
+  let opened = 0;
+  await withConnector(async () => { opened++; }, () => {},
+    async () => ({ xfrBlock: async () => new Uint8Array([0x90, 0x00]) }));
+  assert.equal(opened, 1,
+    "the probe's exhaustion = the open proceeds (the routes decide, not the ping)");
+});

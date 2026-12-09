@@ -9,6 +9,8 @@
  * all pinned here against the REAL modules (git.js, sealstore.js,
  * sealsession.js, vault.js) and the smart-HTTP fixture.
  */
+import "./chromestub.mjs";
+import { connectorState, connectorEnabledProbe } from "./chromestub.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -19,9 +21,12 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { rsaRecipient, fakeRsaCard, envelopeTo } from "./fakecard.mjs";
 import { sealStore, sealPat, unsealManifest, unsealSecret,
-  splitItem } from "../lib/sealstore.js";
+  splitItem, unsealPat } from "../lib/sealstore.js";
 import { createSession } from "../lib/sealsession.js";
 import { decryptWithCard } from "../card/decrypt.js";
+import { withConnector } from "../card/transport.js";
+import { OpenPgpCard, setPinPrompt } from "../card/openpgp.js";
+import { OpenPgpCardSim } from "./cardsim.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 globalThis.window = globalThis;
@@ -37,6 +42,7 @@ const { persistEnvelope, recipientKeys } = await import("../git.js");
 const { upsertItem, tombstone, unionMerge } = await import("../vault.js");
 
 let server, remoteUrl, root, bare, dir, recipient, card, recipients;
+let sim, opener;   // THE CARD SIM (the envelope's transport fixture)
 
 const item = (uuid, name, extra = {}) => ({
   itemId: uuid, shareId: "local", state: 1,
@@ -86,6 +92,17 @@ before(async () => {
   await git.clone({ fs, http: globalThis.GitHttp,
     url: remoteUrl, dir, ref: "main", singleBranch: true, onAuth: () => ({
       username: "x", password: FIXTURE_TOKEN }) });
+
+  // THE CARD SIM (the envelope's transport): the DEC's fingerprint =
+  // the ENCRYPTION SUBKEY's (the PKESK's keyid's match — the gate).
+  const subkey = recipient.key.privateKey.getKeys()
+    .find((k) => k.keyPacket.constructor.name === "SecretSubkeyPacket");
+  sim = new OpenPgpCardSim({
+    decFingerprint: Uint8Array.from(subkey.keyPacket.getFingerprintBytes()),
+    pin: "123456", rsaJwk: recipient.jwk, modulusLen: recipient.modulusLen,
+  });
+  opener = async () => ({ xfrBlock: (apdu) => sim.xfr(apdu) });
+  setPinPrompt(async () => "123456");   // the USER pin (the sim's match)
 });
 
 after(() => { try { server.close(); } catch { /* */ } });
@@ -93,25 +110,36 @@ after(() => { try { server.close(); } catch { /* */ } });
 const readVaultBytes = () =>
   fs.readFileSync(path.join(dir, "state/10.gpg"));
 
-/** THE VAULTWRITE REPLICA — the popup's choreography, line for line,
- *  with the chrome seam swapped for the args (the store by ref, the
- *  token/url passed). Any drift from popupfull.js's vaultWrite is a
- *  test bug: the two must stay twins. */
+/** THE VAULTWRITE REPLICA — the popup's choreography (the ENVELOPE's
+ *  restructured shape): the decrypt + the PAT's unwrap INSIDE the
+ *  connector's envelope (the enabled phase), the re-encrypt/commit/
+ *  push OUTSIDE (the DISABLED network — the container's arbitration
+ *  promise, asserted at both boundaries). Any drift from popupfull.js's
+ *  vaultWrite is a test bug: the two must stay twins. */
 async function vaultWrite(store, mutate, { httpUrl = remoteUrl,
     token = FIXTURE_TOKEN } = {}) {
-  try {
+  const { env: fresh, pat } = await withConnector(async (transport) => {
+    const card = new OpenPgpCard(transport);
+    await card.select();
+    assert.equal(await connectorEnabledProbe(), true,
+      "the decrypt rides the ENABLED envelope");
     const bytes = readVaultBytes();
     const result = await decryptWithCard(bytes, card, () => {});
     const env = JSON.parse(new TextDecoder().decode(result.data));
-    const next = (await mutate(env)) || env;
-    const rkeys = await recipientKeys(fs.promises, dir);
-    const out = await persistEnvelope({ env: next, recipients: rkeys,
-      fs, repoDir: dir, httpUrl, token, onLog: () => {} });
-    const sealed = await sealStore(next, rkeys);
-    if (store.pat) Object.assign(sealed, { pat: store.pat });
-    else if (token) Object.assign(sealed, await sealPat(token, rkeys));
-    return { store: sealed, out, env: next };
-  } finally { /* the connector's release — the browser seam */ }
+    const pat = store.pat ? await unsealPat(store, card, () => {}) : null;
+    return { env, pat };
+  }, () => {}, opener);
+  assert.equal(await connectorEnabledProbe(), false,
+    "the persist's push runs with the Connector DISABLED " +
+    "(the container's pcscd can interleave)");
+  const next = (await mutate(fresh)) || fresh;
+  const rkeys = await recipientKeys(fs.promises, dir);
+  const out = await persistEnvelope({ env: next, recipients: rkeys,
+    fs, repoDir: dir, httpUrl, token, onLog: () => {} });
+  const sealed = await sealStore(next, rkeys);
+  if (store.pat) Object.assign(sealed, { pat: store.pat });
+  else if (token) Object.assign(sealed, await sealPat(token, rkeys));
+  return { store: sealed, out, env: next };
 }
 
 /** THE MANIFEST PATCH's twin (the popup's refreshManifest). */

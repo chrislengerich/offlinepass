@@ -410,3 +410,34 @@ test("THE CONNECTOR'S ENVELOPE (the user's design: the default DISABLED)", () =>
   assert.ok(!full.includes("autoReleaseCard"),
     "the toggle's setting left the popup too");
 });
+
+test("the card layer's APDU surface (the source-level whitelist)", () => {
+  // The literals in openpgp.js: the verify = the USER's 0x82 flavor
+  // ONLY (the admin's 0x83 burned an attempt once — the measured);
+  // the keygen/reset/sign/lifecycle INSs never appear.
+  const src = readFileSync(path.join(here, "../card/openpgp.js"), "utf8");
+  assert.ok(src.includes("0x00, 0x20, 0x00, 0x82"),
+    "the PW1's user verify (the decrypt-capable P2=0x82) present");
+  assert.ok(!src.includes("0x00, 0x20, 0x00, 0x83"),
+    "the ADMIN's verify slot (0x83) NEVER appears");
+  assert.ok(!/0x00,\s*0x47\b/.test(src), "no key-generation INS");
+  assert.ok(!/0x00,\s*0x24\b/.test(src), "no reset-retry-counter INS");
+  assert.ok(!src.includes("0x2a, 0x9e"), "no PSO:SIGN");
+  assert.ok(!/0x00,\s*0xe4\b|0x00,\s*0x44\b/.test(src),
+    "no terminate/activate lifecycle INS");
+});
+
+test("the sync holds the envelope (the documented tradeoff)", () => {
+  const full = ext("popupfull.js");
+  const sync = full.match(/async function syncNow\(\) \{[\s\S]*?\n\}/);
+  assert.ok(sync && sync[0].includes("withCard"),
+    "syncNow's whole body rides the envelope (the git's fetch/push " +
+    "interleave the card's decrypts inside syncVault)");
+  const vaultWrite = full.match(/async function vaultWrite\(mutate\) \{([\s\S]*?)\n\}/);
+  assert.ok(vaultWrite && vaultWrite[1].includes("withCard"),
+    "vaultWrite's decrypt rides the envelope");
+  // THE SPLIT'S SHAPE: the persistEnvelope OUTSIDE the envelope's
+  // callback (the connector's free during the network).
+  assert.ok(vaultWrite[1].indexOf("withCard") < vaultWrite[1].indexOf("persistEnvelope"),
+    "the network phase runs after the envelope's close");
+});
