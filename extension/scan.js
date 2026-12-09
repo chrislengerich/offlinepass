@@ -17,7 +17,7 @@ document.getElementById("btn_menu").addEventListener("click", async (e) => {
   e.preventDefault();
   const q = targetTabId != null ? "?tab=" + targetTabId : "";
   const create = () => chrome.windows.create({ url: "popup.html" + q,
-    type: "popup", width: 320, height: 460, focused: true });
+    type: "popup", width: 320, height: 600, focused: true });
   try {
     const { focusOrOpenSurface } = await import("./lib/route.js");
     await focusOrOpenSurface(chrome, "popup.html", create);

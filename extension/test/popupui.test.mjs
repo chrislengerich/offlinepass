@@ -248,3 +248,28 @@ test("the danger zone's wipe scope is exactly the local state's triple", () => {
     "the forget dies: the sealed store, the repo config, the PAT — " +
     "nothing more (the settings ride), nothing less (the cache must go)");
 });
+
+test("the mode-sized windows: the switch resizes, the creates match, the version rides", () => {
+  const popupSrc = ext("popup.js");
+  assert.ok(popupSrc.includes("chrome.windows.update(w.id, size)"),
+    "the mode switch resizes the live popup window (the scan-menu's 320px " +
+    "window clipped the full mode's vault)");
+  assert.ok(popupSrc.includes('{ width: 560, height: 720 }') &&
+    popupSrc.includes('{ width: 320, height: 600 }'),
+    "the two window shapes pinned: the full's vault, the paste's pairing");
+  const bg = readFileSync(path.join(here, "../bg.js"), "utf8");
+  assert.ok(bg.includes('store.mode === "full"') && bg.includes("{ width: 320, height: 600 }"),
+    "the bg's create sizes popup.html by the resolved mode");
+  const scan = readFileSync(path.join(here, "../scan.js"), "utf8");
+  assert.ok(scan.includes("width: 320, height: 600"),
+    "the scan's menu popup opens at the paste's size (the 460 clipped)");
+  // THE STALE-COPY TRIPWIRE: the behavior changes ride a manifest bump —
+  // the user's loaded copy must be identifiable (the In-Flight Lock's
+  // convention; the recreate's second report was a stale copy).
+  const manifest = JSON.parse(readFileSync(
+    path.join(here, "../manifest.json"), "utf8"));
+  const [, minor, patch] = manifest.version.split(".").map(Number);
+  assert.ok(minor > 1 || patch >= 4,
+    `the manifest version (${manifest.version}) must ride the recent ` +
+    "behavior changes — bump it when the reload matters");
+});

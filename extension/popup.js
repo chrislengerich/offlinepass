@@ -63,6 +63,17 @@ function applyMode() {
 function setMode(next) {
   mode = next;
   chrome.storage.local.set({ mode }).then(applyMode);
+  // THE WINDOW'S FIT (the measured: the scan's menu opens the popup at
+  // 320×460 — the full mode's 536px vault clipped inside it): the
+  // window adapts per mode — the paste's compact pairing surface vs
+  // the full's vault width. The popup-type windows only (the
+  // normal-type onboard page carries its own size).
+  chrome.windows.getCurrent((w) => {
+    if (!w || w.type !== "popup") return;
+    const size = next === "full" ? { width: 560, height: 720 }
+      : { width: 320, height: 600 };
+    chrome.windows.update(w.id, size).catch(() => {});
+  });
 }
 document.getElementById("mode_paste").addEventListener("click", () => setMode("paste"));
 document.getElementById("mode_full").addEventListener("click", () => setMode("full"));

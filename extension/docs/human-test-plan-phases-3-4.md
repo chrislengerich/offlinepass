@@ -220,3 +220,10 @@ the card's LED; the status line narrates each one.
 - [ ] The Setup's paste keys section carries the **Open the paste
       mode** action: clicking lands on the paste surface (the scan,
       the pairing) — the parked rows return to the bottom on the way
+- [ ] THE WINDOW'S FIT: the paste mode's popup ~320×600 (the compact
+      pairing surface), the full mode's ~560×720 (the vault) — the
+      switch resizes the LIVE window (the scan's menu no longer leaves
+      the full mode clipped in a 320px window)
+- [ ] THE RELOAD DISCIPLINE: every behavior change rides a manifest
+      bump — confirm the version on chrome://extensions BEFORE judging
+      a behavior (the recreate's second report was a stale copy)

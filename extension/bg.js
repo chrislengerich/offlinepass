@@ -98,14 +98,20 @@ chrome.action.onClicked.addListener(async (tab) => {
     const paired = Array.isArray(store.devices) && store.devices.length > 0;
     const q = tab && tab.id != null ? "?tab=" + tab.id : "";
     const page = routePage(store.mode, paired);
+    // THE MODE-SIZED POPUP: the full's vault (the 536px body) vs the
+    // paste's compact pairing surface (the 300px body) — one window
+    // shape per mode (the setMode's switch resizes the live one).
+    const full = store.mode === "full";
+    const size = page === "popup.html"
+      ? (full ? { width: 560, height: 720 } : { width: 320, height: 600 })
+      : { width: 560, height: paired ? 720 : 800 };
     // THE CREATE IS AWAITED: the lock must hold until the window exists
     // (a fire-and-forget create would release the lock while the window
     // is still unreal — the second dispatch's scan would see nothing).
     const created = await chrome.windows.create({
       url: chrome.runtime.getURL(page) + q,
       type: "popup",
-      width: 560,
-      height: page === "popup.html" ? 720 : (paired ? 720 : 800),
+      ...size,
       focused: true,
     });
     diag("created", page, "window", created && created.id);
