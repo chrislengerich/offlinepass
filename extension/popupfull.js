@@ -1042,6 +1042,161 @@ document.getElementById("btn_exp_clear").addEventListener("click", () => {
 });
 document.getElementById("btn_exp_render").addEventListener("click", renderExport);
 
+// -- THE IMPORT (the app page's flow, re-hosted on the sealed session) ------
+// No autodetection: the format is the explicit choice (Proton / Google),
+// the channel explicit too (the USB file / the phone's QRFT scan). The
+// whole batch merges in ONE transaction — one decrypt, one union-merge,
+// one re-encrypt, one commit, one push (the vaultWrite's shape).
+
+const impSec = document.getElementById("importsec");
+const impFile = document.getElementById("imp_file");
+let impFmt = null;        // "proton" | "google"
+let impPending = null;    // { items, label } awaiting the confirm
+
+function openImport() {
+  impPending = null;
+  document.getElementById("imp_summary").classList.add("hidden");
+  impSec.classList.remove("hidden");
+}
+
+function closeImport() {
+  impPending = null;
+  impSec.classList.add("hidden");
+}
+
+const impParseText = (text, mods) => impFmt === "google"
+  ? mods.parseGoogleCsv(text)
+  : mods.parseProtonPlaintext(text);
+
+const impLabel = () => impFmt === "google"
+  ? "Google Passwords CSV" : "Proton Pass export";
+
+function impChannelUsb() { impFile.click(); }
+
+/** The shared pre-commit: the explicit parse → the provenance notes →
+ *  the summary (the confirm runs the ONE commit). */
+async function impRun(text, channel) {
+  const mods = await import("./formats.js");
+  const items = impParseText(text, mods);
+  if (items === null) {
+    log("not a plaintext " + impLabel() + " — the wrong format picked?");
+    return;
+  }
+  if (!items.length) {
+    log("no entries found in the " + impLabel());
+    return;
+  }
+  const label = impLabel() + " (" + channel + ")";
+  for (const it of items) mods.appendImportNote(it, label);
+  impPending = { items, label };
+  document.getElementById("imp_text").textContent =
+    `${items.length} entries from the ${label}:\n` +
+    items.map((it) =>
+      `• ${it.data.metadata.name || "(unnamed)"}` +
+      (it.data.content.itemUsername ? ` — ${it.data.content.itemUsername}` : ""))
+      .join("\n") +
+    `\n\nEach carries: [Imported from ${label} — today]\n` +
+    "One commit; the push follows the save.";
+  document.getElementById("imp_summary").classList.remove("hidden");
+  log(`${items.length} entries staged — review, then Import`);
+}
+
+/** THE ONE COMMIT: the union-merge inside the vaultWrite — the fresh
+ *  env's rev rides the incoming, the merged envelope persists. */
+async function importCommit() {
+  if (!impPending) return;
+  const { items, label } = impPending;
+  impPending = null;
+  try {
+    const { unionMerge } = await import("./vault.js");
+    const { out } = await vaultWrite((env) => {
+      const incoming = {
+        rev: env.rev ?? 0, deviceId: env.deviceId,
+        deletedItemUuids: [], vaults: { local: { items } },
+      };
+      return unionMerge(env, incoming);
+    });
+    log(`the import committed (rev ${out.rev}) — ` +
+      `${items.length} entries, ${label}` +
+      (out.pushed ? " + pushed ✓" : " (the local commit — the sync merges)"));
+    closeImport();
+  } catch (e) {
+    log("the import commit failed: " + (e && e.message || e));
+  }
+}
+
+/** THE QRFT OWN-FORMAT IMPORT: the phone's paste of ITS entries — the
+ *  dedupe runs INSIDE the write (the local kept for the existing
+ *  uuids), the adds carry the provenance note and the upsert. */
+async function qrftImportCommit(payloadText) {
+  try {
+    const parsed = JSON.parse(payloadText);
+    const entries = parsed.entries || parsed.vaults?.local?.items ||
+      (parsed.data ? [parsed] : []);
+    if (!entries.length) throw new Error("no entries in the payload");
+    const { upsertItem } = await import("./vault.js");
+    const { appendImportNote } = await import("./formats.js");
+    let skipped = [];
+    const { out } = await vaultWrite((env) => {
+      const pick = window.LpListUI.qrftPick(entries, env);
+      skipped = pick.skipped;
+      for (const it of pick.add) {
+        appendImportNote(it, "QRFT scan (the phone's paste)");
+        upsertItem(env, it);
+      }
+    });
+    log(`imported ${entries.length - skipped.length} of ${entries.length}` +
+      (skipped.length ? ` — skipped: ${skipped.join(", ")} (the local kept)` : "") +
+      (out.pushed ? " + pushed ✓" : " ✓ (the local commit)"));
+    closeImport();
+  } catch (e) {
+    log("the QRFT import failed: " + (e && e.message || e));
+  }
+}
+
+document.getElementById("btn_import").addEventListener("click", openImport);
+document.getElementById("btn_imp_back").addEventListener("click", closeImport);
+document.getElementById("btn_imp_proton").addEventListener("click", () => {
+  impFmt = "proton"; impChannelUsb();
+});
+document.getElementById("btn_imp_google").addEventListener("click", () => {
+  impFmt = "google"; impChannelUsb();
+});
+document.getElementById("btn_imp_qrft").addEventListener("click", async () => {
+  // THE QRFT OWN-FORMAT ROUTE: straight to the camera — no format step.
+  openScan("QRFT import — the phone shows the QR");
+  try {
+    const { cameraImport } = await import("./qrft-both.js");
+    const payload = await cameraImport(scanVideo,
+      (s) => { scanStatus.textContent = s; }, scanAbort.signal);
+    closeScan();
+    await qrftImportCommit(payload.text);
+  } catch (e) {
+    if (String(e && e.message).includes("cancelled")) {
+      scanStatus.textContent = "cancelled";
+      return;
+    }
+    closeScan();
+    log("the QRFT scan failed: " + (e && e.message || e));
+  }
+});
+impFile.addEventListener("change", async () => {
+  try {
+    const f = impFile.files[0];
+    if (!f) return;
+    await impRun(new TextDecoder().decode(
+      new Uint8Array(await f.arrayBuffer())), "USB file");
+  } catch (e) {
+    log("the import failed: " + (e && e.message || e));
+  }
+  impFile.value = ""; // the re-pick of the same file must fire
+});
+document.getElementById("btn_imp_confirm").addEventListener("click", importCommit);
+document.getElementById("btn_imp_abort").addEventListener("click", () => {
+  impPending = null;
+  document.getElementById("imp_summary").classList.add("hidden");
+});
+
 // -- the wiring ------------------------------------------------------------
 
 const syncBtn = document.createElement("button");

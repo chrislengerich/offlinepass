@@ -72,6 +72,7 @@
     <div class="frow" style="margin-top:8px;">
       <button id="btn_addentry" style="flex:1;margin:0;">Add entry</button>
       <button id="btn_export" class="secondary" style="width:auto;margin:0;">Export…</button>
+      <button id="btn_import" class="secondary" style="width:auto;margin:0;">Import…</button>
     </div>
   </div>
   <!-- THE ADD ENTRY (the Android's AddEntryScreen): the URL, the email
@@ -124,6 +125,36 @@
     <div style="font-size:0.72rem;color:#ffd75e;margin-top:6px;">
       Plain QRFT — anyone scanning the QR reads the secrets. Export the
       minimum; look away when done.</div>
+  </section>
+  <!-- THE IMPORT (the app page's flow, re-hosted on the sealed
+       session): the format named explicitly (no autodetection), the
+       channel chosen (the USB file or the phone's QRFT), the summary
+       confirm, ONE commit (one union-merge, one re-encrypt, one push).
+       The QRFT own-format import dedupes at the write (the local
+       kept). -->
+  <section id="importsec" class="hidden view">
+    <div class="frow">
+      <button id="btn_imp_back" class="secondary short">← Back</button>
+      <strong style="flex:1;font-size:0.9rem;">Import</strong>
+    </div>
+    <div style="font-size:0.72rem;color:#bbb;margin-bottom:8px;">
+      The foreign plaintext formats — the entries merge into the vault
+      in bulk, each carrying a provenance note. One commit.</div>
+    <div class="frow">
+      <button id="btn_imp_proton" style="flex:1;margin:0;">From Proton export</button>
+      <button id="btn_imp_google" class="secondary" style="flex:1;margin:0;">From Google CSV</button>
+    </div>
+    <div class="frow">
+      <button id="btn_imp_qrft" class="secondary" style="flex:1;margin:0;">QRFT from the phone (its own format)</button>
+    </div>
+    <input id="imp_file" type="file" accept=".json,.csv,.txt" class="hidden">
+    <div id="imp_summary" class="hidden" style="border:1px solid #3a3f4a;border-radius:6px;padding:8px;margin-top:8px;">
+      <div id="imp_text" style="font-size:0.75rem;color:#eee;white-space:pre-wrap;"></div>
+      <div class="frow" style="margin-top:8px;">
+        <button id="btn_imp_confirm" style="flex:1;margin:0;">Import (one commit)</button>
+        <button id="btn_imp_abort" class="secondary short" style="padding:8px 10px;">Cancel</button>
+      </div>
+    </div>
   </section>
   <!-- THE DETAIL (the Android's EntryDetailScreen): the editable fields,
        the per-field copy, the show/hide, the live TOTP, the save, the
