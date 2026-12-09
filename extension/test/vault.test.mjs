@@ -343,15 +343,14 @@ test("findSimpleLoginRawItem: the env's SL item found by the marker URL", () => 
     "the bare registrable domain is not the marker (the exact rule)");
 });
 
-test("findSimpleLoginRawItem: the tombstoned SL item still reports — the deliberate relink resurrects", () => {
+test("findSimpleLoginRawItem: the tombstoned SL item does NOT report — the relink mints a fresh uuid", () => {
   const env = { rev: 3, deletedItemUuids: ["u-sl"], vaults: { local: { items: [
     loginItem("u-sl", "SimpleLogin API", { urls: ["https://app.simplelogin.io"] }),
   ] } } };
-  const t = findSimpleLoginRawItem(env);
-  assert.equal(t.data.metadata.itemUuid, "u-sl",
-    "the reuse rides the tombstoned uuid — upsertItem clears the tombstone " +
-    "(the resurrection IS the deliberate re-link; a fresh uuid would leave " +
-    "the tombstone + a duplicate)");
+  assert.equal(findSimpleLoginRawItem(env), null,
+    "the deletion intent stands (the Android's parity: the tombstoned item " +
+    "is gone from the items list — the relink's fresh uuid + the standing " +
+    "tombstone, NOT upsertItem's tombstone-clear resurrection)");
 });
 
 test("findSimpleLoginRawItem: no SL item → null (the fresh link mints a new uuid)", () => {

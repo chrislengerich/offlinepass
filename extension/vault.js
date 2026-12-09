@@ -119,9 +119,10 @@ export function findSimpleLoginEntry(manifest) {
  *  relink's uuid reuse — the session's cached manifest may be null
  *  (the Setup opens before the sheet's touch) or stale, and a wrong
  *  uuid here mints a DUPLICATE SL item whose old key the alias chain
- *  might pick up. The tombstoned item still reports (the deliberate
- *  re-link RESURRECTS it — upsertItem clears the tombstone; the
- *  Android's relink = the same uuid, the update in place). */
+ *  might pick up. The TOMBSTONED item does NOT report — the deletion
+ *  intent stands (the Android's parity: a tombstoned item is gone from
+ *  the items list, so a relink mints a FRESH uuid; upsertItem's
+ *  tombstone-clear would undo the user's delete). */
 export function findSimpleLoginRawItem(env) {
   const deleted = new Set((env?.deletedItemUuids) || []);
   return ((env?.vaults?.local?.items) || [])
