@@ -76,6 +76,17 @@ async function unsealJson(b64, card, log) {
   return JSON.parse(new TextDecoder().decode(result.data));
 }
 
+/** THE MANIFEST'S SOURCE (the refresh's core, extracted from the
+ *  popup): the decrypted envelope → the metadata metas (the tombstones
+ *  filtered, the splitItem's public half). The popup's refreshManifest
+ *  writes this into the session's cache; the tests pin the filter. */
+export function manifestFromEnv(env) {
+  const deleted = env?.deletedItemUuids || [];
+  return (env?.vaults?.local?.items || [])
+    .filter((it) => !deleted.includes(it.data?.metadata?.itemUuid))
+    .map((it) => splitItem(it).meta);
+}
+
 /** The re-seal: the decrypted vault (the parsed envelope) → the store
  *  object. The encryption = the recipients' PUBLIC keys — no card ops
  *  (the pushes happened for the full decrypt already). */

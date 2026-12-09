@@ -96,3 +96,29 @@ test("qrftPick: the existing uuid skipped (the local kept), the new rides", () =
   assert.deepEqual(add.map((i) => i.data.metadata.itemUuid), ["u-2", "u-9"]);
   assert.deepEqual(skipped, ["GitHub"]);
 });
+
+// -- THE EXPORT'S SELECTION + THE PASSWORD GEN (the popup's extracted) --
+
+test("pickForExport: the checked uuids only, the tombstoned skipped, the vanished ignored", () => {
+  const env = { rev: 1, deletedItemUuids: ["u-9"],
+    vaults: { local: { items: [
+      { data: { metadata: { itemUuid: "u-1", name: "GitHub" } } },
+      { data: { metadata: { itemUuid: "u-2", name: "Mail" } } },
+      { data: { metadata: { itemUuid: "u-9", name: "Deleted" } } },
+    ] } } };
+  const picked = LpListUI.pickForExport(env, ["u-1", "u-9", "u-missing"]);
+  assert.deepEqual(picked.map((i) => i.data.metadata.itemUuid), ["u-1"],
+    "the tombstoned skipped, the missing ignored, the order kept");
+  assert.deepEqual(LpListUI.pickForExport(env, []), []);
+  assert.deepEqual(LpListUI.pickForExport(null, ["u-1"]), []);
+});
+
+test("genPassword: 16 chars over the letters + the digits, the calls differ", () => {
+  for (let i = 0; i < 50; i++) {
+    const pw = LpListUI.genPassword();
+    assert.equal(pw.length, 16);
+    assert.ok(/^[A-Za-z0-9]{16}$/.test(pw), "the alphabet only: " + pw);
+  }
+  assert.notEqual(LpListUI.genPassword(), LpListUI.genPassword(),
+    "the randomness sanity (a collision's odds ~62^-16 — never in practice)");
+});

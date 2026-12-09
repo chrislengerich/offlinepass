@@ -15,9 +15,10 @@
  * storage token into the sealed PAT.
  */
 import { loadStore, saveStore, sealStore, sealPat,
-  unsealManifest, unsealSecret, unsealPat, splitItem,
-  STORE_KEY } from "./lib/sealstore.js";
+  unsealManifest, unsealSecret, unsealPat,
+  manifestFromEnv, STORE_KEY } from "./lib/sealstore.js";
 import { createSession } from "./lib/sealsession.js";
+import { findUpsertTarget, applyEdits, newLoginItem } from "./vault.js";
 
 // THE PW1 PIN HOOK: the OpenPGP card's PSO:DEC needs the user
 // verification (the card remembers it per plug-session) — the prompt =
@@ -448,38 +449,6 @@ async function syncNow() {
   }
 }
 
-/** THE SITE+IDENTITY UPSERT MATCH (the Android upsertMatch rule's port):
- *  the SITE = the url-host overlap (the dot-boundary rule), the
- *  IDENTITY = the username-first trimmed equality. The password never
- *  gates the match (a changed password on the same login = the update). */
-function findUpsertTarget(env, newItem) {
-  const hosts = (newItem.data.content.urls || [])
-    .map((u) => window.LpMatch.hostOf(u)).filter(Boolean);
-  const identity = (newItem.data.content.itemUsername ||
-    newItem.data.content.itemEmail || "").trim();
-  if (!identity) return null;
-  return (env.vaults.local.items || []).find((ex) => {
-    if ((env.deletedItemUuids || []).includes(ex.data?.metadata?.itemUuid)) return false;
-    const exHosts = (ex.data?.content?.urls || [])
-      .map((u) => window.LpMatch.hostOf(u)).filter(Boolean);
-    const siteMatch = hosts.some((h) =>
-      exHosts.some((eh) => eh && (eh === h || eh.endsWith("." + h) || h.endsWith("." + eh))));
-    if (!siteMatch) return false;
-    const exIdentity = (ex.data?.content?.itemUsername ||
-      ex.data?.content?.itemEmail || "").trim();
-    return exIdentity === identity;
-  });
-}
-
-/** THE PASSWORD GEN (the Android's default shape): 16 chars over the
- *  letters + the digits. */
-function genPassword() {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  const buf = new Uint32Array(16);
-  crypto.getRandomValues(buf);
-  return Array.from(buf, (v) => alphabet[v % alphabet.length]).join("");
-}
-
 
 /** THE VAULT WRITE (the one shape every mutation shares): the card →
  *  the repo file's decrypt (a push) → the caller's mutate (it may
@@ -528,10 +497,7 @@ async function vaultWrite(mutate) {
  *  recipients). */
 function refreshManifest(env) {
   if (!session || !session.manifest) return;
-  const deleted = env.deletedItemUuids || [];
-  const metas = (env.vaults?.local?.items || [])
-    .filter((it) => !deleted.includes(it.data?.metadata?.itemUuid))
-    .map((it) => splitItem(it).meta);
+  const metas = manifestFromEnv(env);
   session.manifest.length = 0;
   session.manifest.push(...metas);
 }
@@ -736,14 +702,7 @@ async function saveDetail() {
       const target = (env.vaults.local.items || []).find((x) =>
         x.data.metadata.itemUuid === detEntry.uuid);
       if (!target) throw new Error("the entry not found in the vault");
-      target.data.metadata.name = edits.name || detEntry.name;
-      target.data.content.itemUsername = edits.username;
-      target.data.content.itemEmail = edits.email;
-      target.data.content.urls = edits.urls;
-      target.data.content.password = edits.password;
-      target.data.metadata.note = edits.note;
-      target.data.content.totpUri = edits.totpUri;
-      target.data.content.modifyTime = Math.floor(Date.now() / 1000);
+      applyEdits(target, edits);
     });
     log((out.pushed ? "Saved + pushed ✓" : "Saved ✓ (the local commit)"));
     closeDetail();
@@ -778,7 +737,7 @@ document.getElementById("btn_det_fill").addEventListener("click", fillFromDetail
 document.getElementById("btn_pass_show").addEventListener("click",
   () => setPassVisible(!detShowPw));
 document.getElementById("btn_det_regen").addEventListener("click", () => {
-  dEls.d_pass.value = genPassword();
+  dEls.d_pass.value = window.LpListUI.genPassword();
   setPassVisible(true);
 });
 document.getElementById("d_copy_user").addEventListener("click",
@@ -812,7 +771,7 @@ function openAdd() {
   aEls.a_url.value = pageHost ? "https://" + pageHost : "";
   aEls.a_email.value = "";
   aEls.a_user.value = "";
-  aEls.a_pass.value = genPassword();
+  aEls.a_pass.value = window.LpListUI.genPassword();
   aEls.a_note.value = "";
   addPwVisible(true);
   // THE SL BUTTON: the linked check = the manifest's metadata scan —
@@ -842,20 +801,17 @@ async function saveAdd(fillAfter = false) {
     const password = aEls.a_pass.value;
     const username = aEls.a_user.value || aEls.a_email.value.trim();
     const { upsertItem } = await import("./vault.js");
-    const newItem = {
-      data: {
-        metadata: { itemUuid: "", name: host, note: aEls.a_note.value },
-        content: {
-          itemUsername: aEls.a_user.value,
-          itemEmail: aEls.a_email.value.trim(),
-          password,
-          urls: [url], modifyTime: 0, totpUri: "",
-        },
-      },
-    };
+    const newItem = newLoginItem({
+      name: host,
+      username: aEls.a_user.value,
+      email: aEls.a_email.value.trim(),
+      password,
+      urls: [url],
+      note: aEls.a_note.value,
+    });
     let existing = null;
     const { out } = await vaultWrite((env) => {
-      existing = findUpsertTarget(env, newItem);
+      existing = findUpsertTarget(env, newItem, window.LpMatch.hostOf);
       if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
       upsertItem(env, newItem);
     });
@@ -910,7 +866,7 @@ document.getElementById("btn_add_fill").addEventListener("click", () => saveAdd(
 document.getElementById("btn_a_show").addEventListener("click",
   () => addPwVisible(!addShowPw));
 document.getElementById("btn_a_regen").addEventListener("click",
-  () => { aEls.a_pass.value = genPassword(); addPwVisible(true); });
+  () => { aEls.a_pass.value = window.LpListUI.genPassword(); addPwVisible(true); });
 document.getElementById("btn_sl_alias").addEventListener("click", createAddAlias);
 
 // -- THE SCAN SURFACE (the camera + the canvas; the modes route here) -------
@@ -1038,10 +994,7 @@ async function renderExport() {
     const { decryptWithCard } = await import("./card/decrypt.js");
     const result = await decryptWithCard(bytes, card, log);
     const env = JSON.parse(new TextDecoder().decode(result.data));
-    const deleted = env.deletedItemUuids || [];
-    const picked = (env.vaults.local.items || []).filter((it) =>
-      uuids.includes(it.data?.metadata?.itemUuid) &&
-      !deleted.includes(it.data?.metadata?.itemUuid));
+    const picked = window.LpListUI.pickForExport(env, uuids);
     if (!picked.length) {
       throw new Error("the selected entries vanished from the vault — sync first");
     }

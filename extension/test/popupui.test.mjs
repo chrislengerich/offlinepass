@@ -145,3 +145,22 @@ test("the Setup tab exists: the sub-nav, the sync's surface, the danger zone", (
     "the dynamic sync button left the list — the Setup's static one replaces it");
   assert.ok(full.includes("parkShared"), "the shared rows park into the Setup");
 });
+
+test("the manifest keeps NO default_popup (the recreate's guard)", () => {
+  const manifest = JSON.parse(readFileSync(
+    path.join(here, "../manifest.json"), "utf8"));
+  assert.ok(!manifest.action?.default_popup,
+    "a default_popup would silently bypass the bg's onClicked routing AND " +
+    "the surface ledger — the toolbar's window behavior dies with it");
+  assert.ok(manifest.action?.default_title, "the action keeps its title");
+});
+
+test("the danger zone's wipe scope is exactly the local state's triple", () => {
+  const full = ext("popupfull.js");
+  const m = full.match(/chrome\.storage\.local\.remove\(\[([^\]]*)\]\)/);
+  assert.ok(m, "the forget's remove call exists");
+  const keys = m[1].split(",").map((k) => k.trim().replaceAll('"', ""));
+  assert.deepEqual(keys, ["STORE_KEY", "url", "token"],
+    "the forget dies: the sealed store, the repo config, the PAT — " +
+    "nothing more (the settings ride), nothing less (the cache must go)");
+});

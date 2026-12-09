@@ -307,7 +307,12 @@ window.LpWrap = (function () {
   async function totp(uri) {
     if (!uri || !uri.startsWith("otpauth://")) return null;
     const q = new URL(uri);
-    const secret = base32Decode(q.searchParams.get("secret") || "");
+    let secret;
+    try {
+      secret = base32Decode(q.searchParams.get("secret") || "");
+    } catch (e) {
+      return null; // the blank/the non-base32 secret: the honest null
+    }
     if (!secret.length) return null;
     const digits = parseInt(q.searchParams.get("digits") || "6", 10) || 6;
     const period = parseInt(q.searchParams.get("period") || "30", 10) || 30;

@@ -98,7 +98,35 @@
     return { add, skipped };
   }
 
-  const api = { matches, order, modifiedText, exportPayload, qrftPick };
+  /**
+   * THE EXPORT'S SELECTION (the render's core, extracted from the
+   * popup): the checked uuids → the RAW vault items, the tombstoned
+   * skipped, the vanished uuids ignored (the sync may have moved them
+   * — the honest "the selected entries vanished" is the caller's line).
+   */
+  function pickForExport(env, uuids) {
+    const wanted = new Set(uuids || []);
+    const deleted = new Set((env && env.deletedItemUuids) || []);
+    return ((env && env.vaults && env.vaults.local && env.vaults.local.items) || [])
+      .filter((it) => wanted.has(it.data && it.data.metadata && it.data.metadata.itemUuid) &&
+        !deleted.has(it.data && it.data.metadata && it.data.metadata.itemUuid));
+  }
+
+  /**
+   * THE PASSWORD GEN (the Android's default shape): 16 chars over the
+   * letters + the digits — crypto.getRandomValues, no modulo bias
+   * correction (62 does not divide 2^32; the skew is ~10^-7 of a bit —
+   * the same tradeoff the Android's PasswordGen makes).
+   */
+  function genPassword() {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const buf = new Uint32Array(16);
+    crypto.getRandomValues(buf);
+    return Array.from(buf, (v) => alphabet[v % alphabet.length]).join("");
+  }
+
+  const api = { matches, order, modifiedText, exportPayload, qrftPick,
+    pickForExport, genPassword };
   g.LpListUI = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })((typeof window !== "undefined" ? window : globalThis));

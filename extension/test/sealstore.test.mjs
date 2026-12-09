@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rsaRecipient, fakeRsaCard, openpgp } from "./fakecard.mjs";
 import {
-  sealStore, sealPat, splitItem,
+  sealStore, sealPat, splitItem, manifestFromEnv,
   unsealManifest, unsealSecret, unsealPat,
 } from "../lib/sealstore.js";
 import { createSession } from "../lib/sealsession.js";
@@ -176,4 +176,27 @@ test("the split helper: the metadata and the secret halves", () => {
   assert.equal(withTotp.meta.totp, true);
   assert.ok(!JSON.stringify(withTotp.meta).includes("otpauth"),
     "the marker = the boolean, never the URI");
+});
+
+test("manifestFromEnv: the tombstones filtered, the totp flag, the mapping", () => {
+  const env = vaultEnv([
+    item("u-1", "github.com", "ko", "pw-one", ["https://github.example"]),
+    { data: { metadata: { itemUuid: "u-t", name: "Totter", note: "" },
+      content: { itemUsername: "t", itemEmail: "", password: "pw",
+        urls: [], totpUri: "otpauth://totp/x?secret=ABC", modifyTime: 9 } } },
+  ], 7, ["u-2"]);
+  // The vaultEnv's items lack u-2 — the deleted list still names it; the
+  // filter must tolerate both directions.
+  env.vaults.local.items.push(item("u-2", "mail.proton.me", "x", "pw-two"));
+  const metas = manifestFromEnv(env);
+  assert.deepEqual(metas.map((m) => m.uuid), ["u-1", "u-t"],
+    "the tombstoned u-2 leaves the manifest");
+  const totter = metas.find((m) => m.uuid === "u-t");
+  assert.equal(totter.totp, true);
+  assert.ok(!JSON.stringify(metas).includes("otpauth"),
+    "the metas carry the marker, never the URI");
+  assert.ok(!JSON.stringify(metas).includes("pw-one"),
+    "the metas are the PUBLIC half — no secrets");
+  const one = metas.find((m) => m.uuid === "u-1");
+  assert.equal(one.modifyTime, 42);
 });

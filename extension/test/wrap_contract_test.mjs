@@ -179,6 +179,29 @@ ok("prfSalt matches the device record's salt");
     const r = await Lp.totp("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8");
     if (!r || r.code !== "94287082") fail("TOTP RFC 6238 vector: " + (r && r.code));
     ok("totp() = 94287082 (RFC 6238, SHA-1, 8 digits, T=59)");
+
+    // THE DEFAULTS: the 6-digit code (the otpauth URIs' common shape) —
+    // the same T=59 vector, truncated: 287082.
+    const six = await Lp.totp("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+    if (!six || six.code !== "287082") fail("the 6-digit default: " + (six && six.code));
+    if (six.period !== 30) fail("the default period must be 30");
+    if (!(six.secondsLeft >= 1 && six.secondsLeft <= 30)) {
+      fail("the secondsLeft out of the period's bounds: " + six.secondsLeft);
+    }
+    ok("totp() = 287082 (the 6-digit default, the period 30, the countdown in bounds)");
+
+    // THE NON-SHA1 ALGORITHM: the helper declines (the copy-the-URI
+    // rule) — the honest null, not a wrong code.
+    const sha256 = await Lp.totp("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=SHA256");
+    if (sha256 !== null) fail("the non-SHA1 must decline, got " + JSON.stringify(sha256));
+    ok("totp() declines the non-SHA1 params (null, the copy-the-URI rule)");
+
+    // THE BLANK SECRET: null, not a crash.
+    const blank = await Lp.totp("otpauth://totp/x?secret=");
+    if (blank !== null) fail("the blank secret must be null");
+    const garbage = await Lp.totp("otpauth://totp/x?secret=!!!!");
+    if (garbage !== null) fail("the non-base32 secret must be null");
+    ok("totp() declines the blank/non-base32 secrets (null)");
   } finally { Date.now = realNow; }
 }
 

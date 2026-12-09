@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import {
   parseEnvelope, serialize, items, listSummary, findItem,
   upsertItem, tombstone, unionMerge,
+  findUpsertTarget, applyEdits, newLoginItem,
 } from "../vault.js";
+import LpMatch from "../lib/match.js";
 
 const env = () => ({ rev: 3, deviceId: "d1", deletedItemUuids: [],
   vaults: { local: { items: [
@@ -155,4 +157,134 @@ test("unionMerge: the same envelope = no change, the rev still bumps", () => {
   assert.equal(merged.rev, 5);
   assert.equal(merged.vaults.local.items.length, 1);
   assert.equal(findItem(merged, "u-1").data.content.password, "pw1");
+});
+
+// -- THE UPSERT-MATCH MATRIX (the Android upsertMatch's port — the rule
+//    EVERY save rides: the add entry, the Save & fill, the alias) ------
+
+const hostOf = (u) => LpMatch.hostOf(u);
+
+const loginItem = (uuid, name, opts = {}) => ({
+  itemId: uuid, shareId: "local", state: 1,
+  data: { type: "login",
+    metadata: { name, itemUuid: uuid, note: opts.note ?? "" },
+    content: { itemUsername: opts.username ?? "", itemEmail: opts.email ?? "",
+      password: opts.password ?? "pw", urls: opts.urls ?? [],
+      totpUri: "", modifyTime: opts.modifyTime ?? 1 } } });
+
+test("upsert match: the dot-boundary site rule — the subdomain matches, the lookalike does not", () => {
+  const env = { rev: 1, deletedItemUuids: [],
+    vaults: { local: { items: [
+      loginItem("u-1", "GitHub", { username: "ko", urls: ["https://github.com"] }),
+    ] } } };
+  // THE SAME IDENTITY throughout — the site rule is what varies here.
+  const probe = (url) => findUpsertTarget(env, newLoginItem({
+    name: "x", username: "ko", urls: [url] }), hostOf);
+  assert.ok(probe("https://github.com"), "the same host");
+  assert.ok(probe("https://login.github.com"), "the subdomain of the host");
+  assert.ok(!probe("https://notgithub.com"), "the different host");
+  assert.ok(!probe("https://github.com.evil.test"),
+    "the host-suffix trick: evil's HOST is github.com.evil.test — the dot boundary blocks it");
+});
+
+test("upsert match: the site must match too — the same username on another site is no target", () => {
+  const env = { rev: 1, deletedItemUuids: [],
+    vaults: { local: { items: [
+      loginItem("u-1", "GitHub", { username: "ko", urls: ["https://github.com"] }),
+      loginItem("u-2", "Mail", { username: "ko", urls: ["https://proton.me"] }),
+    ] } } };
+  const t = findUpsertTarget(env, newLoginItem({
+    name: "x", username: "ko", urls: ["https://github.com"] }), hostOf);
+  assert.equal(t.data.metadata.itemUuid, "u-1");
+});
+
+test("upsert match: the identity = the string equality over username-or-email (trimmed, case-SENSITIVE)", () => {
+  const env = { rev: 1, deletedItemUuids: [],
+    vaults: { local: { items: [
+      loginItem("u-1", "Shop", { username: "", email: "  ko@x.org  ",
+        urls: ["https://shop.io"] }),
+    ] } } };
+  const bySameString = findUpsertTarget(env, newLoginItem({
+    name: "x", username: "ko@x.org", urls: ["https://shop.io"] }), hostOf);
+  assert.equal(bySameString.data.metadata.itemUuid, "u-1",
+    "the identity = the trimmed string — the username field carrying the email matches");
+  const byCase = findUpsertTarget(env, newLoginItem({
+    name: "x", username: "", email: "KO@x.org", urls: ["https://shop.io"] }), hostOf);
+  assert.equal(byCase, null,
+    "the case differs → the different identity (the trim is the only normalization)");
+});
+
+test("upsert match: the password NEVER gates — the changed password on the same login = the update", () => {
+  const env = { rev: 1, deletedItemUuids: [],
+    vaults: { local: { items: [
+      loginItem("u-1", "GitHub", { username: "ko", password: "old-pw",
+        urls: ["https://github.com"] }),
+    ] } } };
+  const t = findUpsertTarget(env, newLoginItem({
+    name: "x", username: "ko", password: "a-TOTALLY-different-pw",
+    urls: ["https://github.com"] }), hostOf);
+  assert.equal(t.data.metadata.itemUuid, "u-1");
+});
+
+test("upsert match: the tombstoned entries excluded; no identity = null", () => {
+  const env = { rev: 2, deletedItemUuids: ["u-1"],
+    vaults: { local: { items: [
+      loginItem("u-1", "GitHub", { username: "ko", urls: ["https://github.com"] }),
+    ] } } };
+  assert.equal(findUpsertTarget(env, newLoginItem({
+    name: "x", username: "ko", urls: ["https://github.com"] }), hostOf), null,
+    "the deleted entry is no target (the resurrection is upsertItem's)");
+  assert.equal(findUpsertTarget(env, newLoginItem({
+    name: "x", urls: ["https://github.com"] }), hostOf), null,
+    "the blank form (no username, no email) cannot collide");
+});
+
+// -- THE DETAIL SAVE'S FIELD MAP ---------------------------------------
+
+test("applyEdits: the mapping lands, the blank name is NOT a rename, the modifyTime stamps", () => {
+  const target = loginItem("u-1", "GitHub", { username: "ko", password: "old",
+    note: "the old note", modifyTime: 1 });
+  applyEdits(target, {
+    name: "", username: "ko2", email: "e@x", urls: ["https://a", "https://b"],
+    password: "new", note: "the new note", totpUri: "otpauth://totp/x?secret=ABC",
+  }, 777);
+  assert.equal(target.data.metadata.name, "GitHub",
+    "the blanked name falls back to the item's OWN");
+  assert.equal(target.data.content.itemUsername, "ko2");
+  assert.equal(target.data.content.itemEmail, "e@x");
+  assert.deepEqual(target.data.content.urls, ["https://a", "https://b"]);
+  assert.equal(target.data.content.password, "new");
+  assert.equal(target.data.metadata.note, "the new note");
+  assert.equal(target.data.content.totpUri, "otpauth://totp/x?secret=ABC");
+  assert.equal(target.data.content.modifyTime, 777, "the LWW's stamp = the seam's now");
+});
+
+test("applyEdits: the rename works when the name is non-blank", () => {
+  const target = loginItem("u-1", "GitHub", {});
+  applyEdits(target, { name: "GitHub Renamed" }, 5);
+  assert.equal(target.data.metadata.name, "GitHub Renamed");
+});
+
+// -- THE ADD-ENTRY'S BUILDER -------------------------------------------
+
+test("newLoginItem: the Proton shape, the blank uuid (upsertItem assigns)", () => {
+  const it = newLoginItem({ name: "github.com", username: "ko", email: "a@x",
+    password: "pw", urls: ["https://github.com"], note: "the note" });
+  assert.equal(it.itemId, "");
+  assert.equal(it.shareId, "local");
+  assert.equal(it.state, 1);
+  assert.equal(it.data.type, "login");
+  assert.equal(it.data.metadata.name, "github.com");
+  assert.equal(it.data.metadata.itemUuid, "");
+  assert.equal(it.data.metadata.note, "the note");
+  assert.equal(it.data.content.itemUsername, "ko");
+  assert.equal(it.data.content.itemEmail, "a@x");
+  assert.equal(it.data.content.password, "pw");
+  assert.deepEqual(it.data.content.urls, ["https://github.com"]);
+  assert.equal(it.data.content.modifyTime, 0);
+  assert.deepEqual(it.data.content.passkeys, []);
+  // The ride through the upsert: the uuid assigned, the rev bumps.
+  const env = { rev: 1, deletedItemUuids: [], vaults: { local: { items: [] } } };
+  upsertItem(env, it);
+  assert.ok(it.data.metadata.itemUuid, "the upsert assigned the uuid");
 });
