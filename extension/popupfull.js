@@ -619,6 +619,16 @@ window.addEventListener("lp-mode-change", (e) => {
   vaultSec.classList.add("hidden"); // the paste mode's owner keeps it hidden
 });
 
+// THE BOOT'S SELF-HEAL: the storage callback's applyMode may fire
+// BEFORE this module evaluates (the script's defer vs the storage's
+// IPC — the race the "sometimes the paste keys show at the top" was):
+// the boot's lp-mode-change dispatches into the void, no listener
+// yet, and the park never runs. The body's fullmode class is the
+// APPLIED mode's ground truth — the module's own evaluation parks
+// when the full's already applied. The later events ride the
+// listener; the missed boot event heals HERE (both orders covered).
+if (document.body.classList.contains("fullmode")) parkShared(true);
+
 // -- THE DETAIL VIEW (the Android's EntryDetailScreen) ----------------------
 // The PUBLIC half (the manifest meta) fills the fields instantly; the
 // SECRET half (the password, the note, the TOTP URI) arrives with ONE

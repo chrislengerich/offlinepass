@@ -278,3 +278,8 @@ the card's LED; the status line narrates each one.
       seal↔card loop (the store's blobs open through the sim), the
       vaultWrite's arbitration split (the decrypt enabled, the push
       disabled) — the LIVE walk confirms what the sims already assert
+- [ ] THE BOOT'S PARK RACE FIXED: open the popup WITH the full mode
+      remembered — the paste keys NEVER flash/linger at the page's
+      top; they're in the Setup's paste-keys section from the first
+      paint (the storage-callback vs the deferred-module race, the
+      module's self-heal)

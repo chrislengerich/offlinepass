@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 13,
+  assert.ok(minor > 1 || patch >= 14,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -440,4 +440,17 @@ test("the sync holds the envelope (the documented tradeoff)", () => {
   // callback (the connector's free during the network).
   assert.ok(vaultWrite[1].indexOf("withCard") < vaultWrite[1].indexOf("persistEnvelope"),
     "the network phase runs after the envelope's close");
+});
+
+test("the boot's park self-heals (the storage-callback's race)", () => {
+  // THE MEASURED ("sometimes the paste keys show at the top of the
+  // full mode"): the storage callback's applyMode may fire BEFORE the
+  // deferred module evaluates — the boot's lp-mode-change dispatches
+  // into the void (no listener yet) and the park never ran. The
+  // module's own evaluation self-heals off the body's fullmode class
+  // (the APPLIED mode's ground truth — both orders covered).
+  const full = ext("popupfull.js");
+  assert.ok(full.includes(
+    'if (document.body.classList.contains("fullmode")) parkShared(true);'),
+    "the module's evaluation self-heals the missed boot event");
 });
