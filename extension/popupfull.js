@@ -567,12 +567,14 @@ function showView(id) {
   if (id == null) renderList(document.getElementById("vaultsearch").value);
 }
 
-// THE SHARED ROWS' PARKING: the card's settings and the diagnostics
-// (the self-test, the release toggle + the logs, the docs link) live at
-// the body's bottom for the paste mode and PARK into the Setup tab
-// while the full mode is active — the SAME nodes move (the single
-// wiring), the original slots remembered for the restore.
-const PARKED = ["btn_test", "releaserow", "lnk_docs"];
+// THE SHARED ROWS' PARKING: the release toggle + the logs and the docs
+// link live at the body's bottom for the paste mode and PARK into the
+// Setup tab while the full mode is active — the SAME nodes move (the
+// single wiring), the original slots remembered for the restore. The
+// self-test does NOT park: it LIVES in the Setup (the diagnostics are
+// the administrative surface's business; the paste mode reaches it via
+// the mode bar's Full tab).
+const PARKED = ["releaserow", "lnk_docs"];
 const parkedAt = new Map();
 
 function parkShared(intoSetup) {

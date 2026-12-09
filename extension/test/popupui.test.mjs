@@ -83,6 +83,21 @@ test("the sort chip and the action row exist (the list's full-mode affordances)"
   }
 });
 
+test("the self-test LIVES in Setup (no parking); the parked rows stay shared", () => {
+  const setupIdx = html.indexOf('id="setup"');
+  const dangerIdx = html.indexOf('id="btn_forget_store"');
+  const testIdx = html.indexOf('id="btn_test"');
+  assert.ok(testIdx > setupIdx && testIdx < dangerIdx,
+    "the self-test button sits in the Setup's card & diagnostics block");
+  const full = ext("popupfull.js");
+  assert.ok(!full.includes('["btn_test"'),
+    "the self-test must not ride the parking list — it lives in the Setup");
+  for (const id of ["releaserow", "lnk_docs"]) {
+    assert.ok(full.includes('"' + id + '"'),
+      "the still-shared #" + id + " keeps its parking");
+  }
+});
+
 test("the .hidden inputs inside the .view sections hide for real", () => {
   // The CSS order beats the class: .view input { display:block }
   // out-specifies .hidden { display:none } — a class-hidden input in a

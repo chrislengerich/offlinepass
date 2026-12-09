@@ -184,10 +184,12 @@ the card's LED; the status line narrates each one.
 - [ ] Setup: the repo's url line; the PAT's state line (sealed vs the
       legacy token); the Sync now → the fresh list lands (a touch for
       the manifest) and the PAT's line repaints
-- [ ] The card's rows (the self-test, the release toggle + the logs,
-      the docs) PARK in the Setup while the full mode is active; the
-      paste mode's switch puts them back at the bottom (the same
-      nodes — the checkbox's state survives the move)
+- [ ] The card's rows (the release toggle + the logs, the docs) PARK in
+      the Setup while the full mode is active; the paste mode's switch
+      puts them back at the bottom (the same nodes — the checkbox's
+      state survives the move); the crypto self-test does NOT park —
+      it LIVES in Setup permanently (the paste mode reaches it via the
+      Full tab)
 - [ ] The danger zone: Forget the sealed store → the confirm names the
       dead state; after, the gate's "needs its first setup" banner
       shows; the guided setup re-seals and the vault returns intact

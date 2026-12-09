@@ -183,6 +183,7 @@
       against the phone's crypto contract — the HKDF/ECDH/AES-GCM chain,
       the QRFT chunking, the PQ layer. No card needed; a failure here
       means the extension and the Android app disagree on the protocol.</div>
+    <button id="btn_test" class="secondary">Run the crypto self-test</button>
     <div id="setup_shared"></div>
     <div class="sechead">The vault's data</div>
     <button id="btn_export" class="secondary">Export… (the QRFT for the phone)</button>
@@ -221,7 +222,6 @@
     <button id="btn_restore" class="secondary">Scan the phone's pairing QR (an existing setup)</button>
     <button id="btn_pair" class="secondary">Pair a new key (the phone scans this)</button>
   </div>
-  <button id="btn_test" class="secondary">Run the crypto self-test</button>
   <div id="releaserow">
     <input type="checkbox" id="chk_release" />
     <label for="chk_release" title="Disables the Smart Card Connector when the popup exits, freeing the card for the Linux container's gpg/pcscd.">Release card on exit</label>
