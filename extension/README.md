@@ -99,14 +99,14 @@ the main view; the Setup carries the administrative surface:
   (from the already-revealed field — no second touch), the save, the
   delete. The secret half arrives with ONE touch; closing clears it.
 - **The add entry** — the URL (pre-filled from the tab's host), the
-  email (+ the real SimpleLogin alias when the SL item is linked — it
-  lands in the email field; the alias call uses the SL entry's key and
-  a touch — the SimpleLogin API, NOT the PAT), the username, the
-  generated password (regen, show/hide), the notes. **Save** rides the
+  email with the **✨ Generate the email with SimpleLogin** link under
+  it (when the SL item is linked — the created alias lands in the
+  email field; the alias call uses the SL entry's key and a touch —
+  the SimpleLogin API, NOT the PAT), the username, the generated
+  password (regen, show/hide), the notes. **Save** rides the
   site+identity upsert (a same-site same-identity entry updates);
-  **Save & fill** (only when the popup was opened from a site's tab)
-  adds the one-step signup move: the in-memory password fills the open
-  tab right after the commit — no extra touch.
+  the fill happens by picking the entry from the list or the detail's
+  Fill button.
 - **The export** — the checkbox picker (picking costs no touch; the
   select-all starts OFF), the render = ONE full-vault decrypt for the
   whole selection, the QRFT frames looped on the canvas for the

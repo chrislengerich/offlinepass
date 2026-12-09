@@ -789,23 +789,17 @@ function closeAdd() {
   showView(null);
 }
 
-async function saveAdd(fillAfter = false) {
+async function saveAdd() {
   try {
     const url = aEls.a_url.value.trim();
     if (!url) { log("the URL is required"); return; }
     const host = window.LpMatch.hostOf(url) || url;
-    // THE FILL'S CARGO (captured BEFORE the view's close clears it):
-    // the generated password is in memory — the fill needs no decrypt.
-    // The fill's username = the typed one, or the alias when the SL
-    // generation rode the email field (the ✨ row's old rule).
-    const password = aEls.a_pass.value;
-    const username = aEls.a_user.value || aEls.a_email.value.trim();
     const { upsertItem } = await import("./vault.js");
     const newItem = newLoginItem({
       name: host,
       username: aEls.a_user.value,
       email: aEls.a_email.value.trim(),
-      password,
+      password: aEls.a_pass.value,
       urls: [url],
       note: aEls.a_note.value,
     });
@@ -817,10 +811,6 @@ async function saveAdd(fillAfter = false) {
     });
     log((existing ? "Updated" : "Saved") +
       (out.pushed ? " + pushed ✓" : " ✓ (the local commit)"));
-    if (fillAfter) {
-      const res = await window.__lpFillTab(password, username, tabId);
-      log(`filled (${res.count} password field(s))`);
-    }
     closeAdd();
   } catch (e) {
     log("the save failed: " + (e && e.message || e));
@@ -861,8 +851,7 @@ async function createAddAlias() {
 
 document.getElementById("btn_addentry").addEventListener("click", openAdd);
 document.getElementById("btn_add_back").addEventListener("click", closeAdd);
-document.getElementById("btn_add_save").addEventListener("click", () => saveAdd(false));
-document.getElementById("btn_add_fill").addEventListener("click", () => saveAdd(true));
+document.getElementById("btn_add_save").addEventListener("click", saveAdd);
 document.getElementById("btn_a_show").addEventListener("click",
   () => addPwVisible(!addShowPw));
 document.getElementById("btn_a_regen").addEventListener("click",
@@ -1229,12 +1218,9 @@ document.getElementById("btn_forget_store").addEventListener("click", forgetStor
 
 // -- the wiring ------------------------------------------------------------
 
-// THE ADD ENTRY'S SAVE & FILL: the ⚡ row's one-step signup flow, folded
-// into the full form — the generated password fills the open tab right
-// after the save (the in-memory value, no decrypt). The button exists
-// only when the popup was opened FROM a site's tab (the ?tab= capture);
-// the alias + the generation already live in this form.
-document.getElementById("btn_add_fill").classList.toggle("hidden", tabId == null);
+// (The Add Entry's form carries the single Save — the fill happens by
+// picking the entry (the list) or the detail's Fill button; the old
+// one-step fill button left with the ⚡ row's fold-back.)
 
 (async () => {
   if (!(await gateOrRun())) return;

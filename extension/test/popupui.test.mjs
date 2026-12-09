@@ -121,13 +121,39 @@ test("no duplicate ids in the popup page", () => {
 test("the ⚡/✨ rows are gone — their flow folded into the Add Entry form", () => {
   const full = ext("popupfull.js");
   for (const gone of ["Generate & save", "Alias & save", "genrow", "aliasrow",
-    "generateAndSave", "generateAliasAndSave"]) {
-    assert.ok(!full.includes(gone),
-      `popupfull.js must not carry the list row's '${gone}' — it lives in the Add Entry form now`);
+    "generateAndSave", "generateAliasAndSave", "btn_add_fill", "Save & fill",
+    "saveAdd(fillAfter"]) {
+    assert.ok(!full.includes(gone) && !html.includes(gone),
+      `the '${gone}' must not survive — the form carries the single Save, ` +
+      "the fill happens by picking the entry or the detail's Fill");
   }
-  for (const id of ["btn_add_fill", "btn_add_save", "btn_sl_alias"]) {
+  for (const id of ["btn_add_save", "btn_sl_alias"]) {
     assert.ok(htmlIds.has(id), "the add form needs #" + id);
   }
+  // THE SL LINK'S PLACE: under the email field, before the Username
+  // label (the Android's TextButton shape — not a button in the row).
+  const emailIdx = html.indexOf('id="a_email"');
+  const aliasIdx = html.indexOf('id="btn_sl_alias"');
+  const userLabelIdx = html.indexOf('id="a_user"');
+  assert.ok(aliasIdx > emailIdx && aliasIdx < userLabelIdx,
+    "the SimpleLogin link sits under the email field");
+  assert.ok(html.includes('class="linkbtn hidden"'),
+    "the alias control is the link-style button (the .linkbtn), not a row box");
+  assert.ok(html.includes("Generate the email with SimpleLogin"),
+    "the link says what it generates");
+});
+
+test("the pages brand offlinepass (the manifest's name — the window's title)", () => {
+  for (const f of ["popup.html", "pair.html", "scan.html", "selftest.html",
+    "app.html", "onboard.html"]) {
+    const page = ext(f);
+    assert.ok(!page.includes("linuxpass"),
+      f + " still carries the stale 'linuxpass' branding");
+    assert.ok(page.includes("<title>offlinepass"), f + " titles offlinepass");
+  }
+  const manifest = JSON.parse(readFileSync(
+    path.join(here, "../manifest.json"), "utf8"));
+  assert.equal(manifest.name, "offlinepass");
 });
 
 test("the Setup tab exists: the sub-nav, the sync's surface, the danger zone", () => {

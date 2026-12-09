@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>linuxpass</title>
+  <title>offlinepass</title>
   <style>
     body { font-family: Arial, sans-serif; width: 300px; margin: 0; padding: 12px; background: #16181d; color: #eee; }
     /* THE FULL MODE'S ROOM: the window is 560 wide (the bg's create) —
@@ -44,6 +44,12 @@
     .exrow { display: flex; gap: 8px; align-items: center; padding: 4px 0;
       border-bottom: 1px solid #262a33; font-size: 0.8rem; cursor: pointer; }
     .exrow input { width: auto; margin: 0; }
+    /* THE LINK BUTTON (the Android's TextButton shape): the under-field
+       action — no box, the accent color, the underline. */
+    .linkbtn { display: inline-block; width: auto; margin: 2px 0 8px; padding: 0;
+      background: none; color: #7fa7ff; font-size: 0.75rem; text-decoration: underline;
+      text-align: left; cursor: pointer; }
+    .linkbtn.hidden { display: none; }
     /* THE FULL MODE'S SUB-NAV: the Vault | Setup tabs — the list is the
        main view, the Setup carries the administrative surface. */
     #fulltabs { display: flex; gap: 4px; margin-bottom: 10px; }
@@ -56,7 +62,7 @@
   </style>
 </head>
 <body>
-  <h1>linuxpass</h1>
+  <h1>offlinepass</h1>
   <div id="modebar">
     <button id="mode_paste" class="modebtn" title="Default: the toolbar click opens the paste scanner (the phone's QR).">Paste mode</button>
     <button id="mode_full" class="modebtn" title="Full mode: the vault fills the current tab — the entries matched to the site, the touch decrypts on pick.">Full mode</button>
@@ -89,14 +95,12 @@
       <strong style="flex:1;font-size:0.9rem;">Add entry</strong>
     </div>
     <label>URL<input id="a_url" placeholder="https://…"></label>
-    <label>Email<div class="frow"><input id="a_email"><button id="btn_sl_alias" class="secondary short hidden" title="Creates a REAL alias on the SimpleLogin account (the linked SL entry's key — one touch) and lands it in this field. The save's push rides the PAT, not this.">✨ SimpleLogin alias</button></div></label>
+    <label>Email<input id="a_email"></label>
+    <button id="btn_sl_alias" class="linkbtn hidden" title="Creates a REAL alias on the SimpleLogin account (the linked SL entry's key — one touch) and lands it in this field. The save's push rides the PAT, not this.">✨ Generate the email with SimpleLogin</button>
     <label>Username<input id="a_user"></label>
     <label>Password<div class="frow"><input id="a_pass"><button id="btn_a_show" class="secondary short">Hide</button><button id="btn_a_regen" class="secondary short">Regen</button></div></label>
     <label>Notes<textarea id="a_note" rows="3"></textarea></label>
-    <div class="frow">
-      <button id="btn_add_save" style="flex:1;margin:0;">Save</button>
-      <button id="btn_add_fill" class="hidden" style="flex:1;margin:0;">Save &amp; fill</button>
-    </div>
+    <div class="frow"><button id="btn_add_save" style="flex:1;margin:0;">Save</button></div>
   </section>
   <!-- THE SCAN SURFACE: the TOTP enrollment's single QR (the camera),
        the export's rendered frames (the canvas), the QRFT import's

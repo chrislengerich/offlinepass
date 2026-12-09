@@ -168,10 +168,12 @@ the card's LED; the status line narrates each one.
 
 - [ ] The ⚡/✨ rows are GONE from the list (the search, the entries, the
       Add/Export/Import row only)
-- [ ] Add entry from a site's tab: the Save & fill button visible; the
-      save commits (+ pushes) AND the generated password fills the tab
-      in one step; from a non-tab context the button is absent
-- [ ] The alias button's title names the two credentials (the SL key +
+- [ ] The Add entry form: the SINGLE Save (the Save & fill button is
+      GONE — the fill happens by picking the entry or the detail's
+      Fill); the ✨ Generate the email with SimpleLogin LINK sits under
+      the email field (the link style, not a row box), only when the SL
+      item is linked; the created alias lands in the email field
+- [ ] The alias button's tooltip names the two credentials (the SL key +
       a touch for the alias; the PAT for the push)
 - [ ] The sub-nav Vault | Setup rides the full mode only; the list is
       the landing view
@@ -199,3 +201,8 @@ the card's LED; the status line narrates each one.
       closed surface → the create; the second click never spawns a
       second window (the dead-scan bug's fix — the tracked id in the
       session storage, no tabs permission added)
+
+- [ ] The branding: every extension window titles offlinepass (the
+      popup's h1, the scan, the pair, the self-test) — no linuxpass
+      remnants (the scan.js's wire-compat acceptance of the
+      0.10.9-era 'linuxpass-device' type stays, by design)
