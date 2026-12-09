@@ -940,6 +940,108 @@ async function enrollTotpScan() {
 
 document.getElementById("btn_totp_scan").addEventListener("click", enrollTotpScan);
 
+// -- THE EXPORT PICKER (the Android's ExportPickScreen) ---------------------
+// The selection rides the manifest's metadata — no touch to pick. The
+// render = ONE full-vault decrypt (a touch) and the selected items'
+// FULL data (the secrets included — the QRFT export IS the secret's
+// transfer) shaped by LpListUI.exportPayload (single = the object, the
+// multi = the array), then the frames loop onto the canvas.
+
+const expSec = document.getElementById("exppick");
+const expList = document.getElementById("explist");
+const expPicked = new Set();
+
+function openExport() {
+  expPicked.clear();
+  renderExpList();
+  expSec.classList.remove("hidden");
+}
+
+function renderExpList() {
+  const manifest = session?.manifest || [];
+  expList.textContent = "";
+  for (const entry of manifest) {
+    const row = document.createElement("label");
+    row.className = "exrow";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = expPicked.has(entry.uuid);
+    chk.onchange = () => {
+      if (chk.checked) expPicked.add(entry.uuid);
+      else expPicked.delete(entry.uuid);
+      paintExpCount();
+    };
+    const label = document.createElement("span");
+    label.textContent = entry.name +
+      (entry.username ? " — " + entry.username : "");
+    row.append(chk, label);
+    expList.append(row);
+  }
+  paintExpCount();
+}
+
+function paintExpCount() {
+  const n = session?.manifest.length || 0;
+  document.getElementById("exp_count").textContent = expPicked.size
+    ? `${expPicked.size} of ${n} selected` : `Nothing selected (${n} entries)`;
+  const btn = document.getElementById("btn_exp_render");
+  btn.disabled = !expPicked.size;
+  btn.textContent = expPicked.size === 1
+    ? "Export 1 entry as QRFT" : `Export ${expPicked.size} entries as QRFT`;
+}
+
+/** THE RENDER: one touch for the whole selection (the per-item route
+ *  would touch N times); the scan surface flips to the canvas half. */
+async function renderExport() {
+  if (!expPicked.size) return;
+  try {
+    const uuids = [...expPicked];
+    const card = await ensureCard();
+    log("Decrypting the vault (a touch)…");
+    const bytes = await new window.LightningFS("offlinepass-fs")
+      .promises.readFile(REPO_DIR + "/" + VAULT_PATH);
+    const { decryptWithCard } = await import("./card/decrypt.js");
+    const result = await decryptWithCard(bytes, card, log);
+    const env = JSON.parse(new TextDecoder().decode(result.data));
+    const deleted = env.deletedItemUuids || [];
+    const picked = (env.vaults.local.items || []).filter((it) =>
+      uuids.includes(it.data?.metadata?.itemUuid) &&
+      !deleted.includes(it.data?.metadata?.itemUuid));
+    if (!picked.length) {
+      throw new Error("the selected entries vanished from the vault — sync first");
+    }
+    const payload = window.LpListUI.exportPayload(picked);
+    document.getElementById("scan_title").textContent =
+      "QRFT — the phone's scanner reads this";
+    scanVideo.classList.add("hidden");
+    scanCanvas.classList.remove("hidden");
+    scanStatus.textContent = "";
+    scanSec.classList.remove("hidden");
+    const { renderFrames } = await import("./qrft-both.js");
+    const n = await renderFrames("offlinepass-export", payload, scanCanvas,
+      (s) => { scanStatus.textContent = s; }, 1500);
+    log(`the QRFT rendered: ${n} frame(s) — the phone's QRFT import picks it up`);
+  } catch (e) {
+    log("the export failed: " + (e && e.message || e));
+  } finally {
+    await releaseConnector();
+  }
+}
+
+document.getElementById("btn_export").addEventListener("click", openExport);
+document.getElementById("btn_exp_back").addEventListener("click", () => {
+  expSec.classList.add("hidden");
+});
+document.getElementById("btn_exp_all").addEventListener("click", () => {
+  for (const m of session?.manifest || []) expPicked.add(m.uuid);
+  renderExpList();
+});
+document.getElementById("btn_exp_clear").addEventListener("click", () => {
+  expPicked.clear();
+  renderExpList();
+});
+document.getElementById("btn_exp_render").addEventListener("click", renderExport);
+
 // -- the wiring ------------------------------------------------------------
 
 const syncBtn = document.createElement("button");

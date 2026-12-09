@@ -41,6 +41,9 @@
       color: #eee; border: 1px solid #3a3f4a; border-radius: 6px; }
     .totp { font-family: monospace; font-size: 1.2rem; color: #7fd7ff;
       letter-spacing: 2px; margin-top: 4px; min-height: 1.2em; }
+    .exrow { display: flex; gap: 8px; align-items: center; padding: 4px 0;
+      border-bottom: 1px solid #262a33; font-size: 0.8rem; cursor: pointer; }
+    .exrow input { width: auto; margin: 0; }
     /* THE RELEASE TOGGLE: the card's CCID interface's arbitration with
        the Linux container's pcscd — the default = on. */
     #releaserow { display: flex; align-items: center; gap: 6px;
@@ -66,7 +69,10 @@
       placeholder="Search the vault (name, username, URL)…"
       style="display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:7px 8px;font-size:0.85rem;background:#1d2027;color:#eee;border:1px solid #3a3f4a;border-radius:6px;" />
     <div id="vaultlist"></div>
-    <button id="btn_addentry" style="margin-top:8px;">Add entry</button>
+    <div class="frow" style="margin-top:8px;">
+      <button id="btn_addentry" style="flex:1;margin:0;">Add entry</button>
+      <button id="btn_export" class="secondary" style="width:auto;margin:0;">Export…</button>
+    </div>
   </div>
   <!-- THE ADD ENTRY (the Android's AddEntryScreen): the URL, the email
        (+ the SimpleLogin alias button when the SL item is linked), the
@@ -95,6 +101,29 @@
     <video id="scan_video" autoplay muted playsinline style="max-width:100%;"></video>
     <canvas id="scan_canvas" class="hidden" style="max-width:100%;"></canvas>
     <div id="scan_status" style="font-size:0.75rem;color:#bbb;"></div>
+  </section>
+  <!-- THE EXPORT PICKER (the Android's ExportPickScreen): the checkbox
+       list off the manifest's metadata (picking costs no touch), the
+       render = ONE full-vault decrypt (a touch) carrying the selected
+       items' secrets. Plain QRFT — anyone scanning reads it; the hint
+       says so. (The Android's encrypt-to-a-paired-device step is the
+       paste flow's concept — the modes separated, the plain export is
+       the honest default here.) -->
+  <section id="exppick" class="hidden view">
+    <div class="frow">
+      <button id="btn_exp_back" class="secondary short">← Back</button>
+      <strong style="flex:1;font-size:0.9rem;">Export as QRFT</strong>
+    </div>
+    <div class="frow">
+      <span id="exp_count" style="flex:1;font-size:0.72rem;color:#bbb;"></span>
+      <button id="btn_exp_all" class="secondary short">Select all</button>
+      <button id="btn_exp_clear" class="secondary short">Clear</button>
+    </div>
+    <div id="explist" style="max-height:300px;overflow:auto;"></div>
+    <button id="btn_exp_render" style="margin-top:8px;">Export as QRFT</button>
+    <div style="font-size:0.72rem;color:#ffd75e;margin-top:6px;">
+      Plain QRFT — anyone scanning the QR reads the secrets. Export the
+      minimum; look away when done.</div>
   </section>
   <!-- THE DETAIL (the Android's EntryDetailScreen): the editable fields,
        the per-field copy, the show/hide, the live TOTP, the save, the
