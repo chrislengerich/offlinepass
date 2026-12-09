@@ -103,6 +103,12 @@ updated; the entries then move under that release's version heading here.
   verify-then-retry disable (the Connector's own worker defers the
   disable while it holds the live SCard session) = the Connector flips
   OFF on every close; the container's pcscd reclaims the card.
+  **Deeper: the Connector is now DISABLED BY DEFAULT** — enabled only
+  around each actual card request (the envelope; the pcscd interleaves
+  between any two requests), and the card remembers its PIN
+  verification across the envelopes (the PIN asks once per
+  card-power session, never per request; the admin PIN is never
+  requested). The "Release card on exit" toggle is gone (moot).
 - **The paste mode's pairing is always offered** — the paste keys
   block (the status, the Forget, the new-key and the restore actions)
   groups in one place and stays reachable while paired; the Setup's
