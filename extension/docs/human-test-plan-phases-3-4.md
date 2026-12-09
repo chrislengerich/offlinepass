@@ -227,3 +227,10 @@ the card's LED; the status line narrates each one.
 - [ ] THE RELOAD DISCIPLINE: every behavior change rides a manifest
       bump — confirm the version on chrome://extensions BEFORE judging
       a behavior (the recreate's second report was a stale copy)
+- [ ] THE ROUTE BACK (the regression's fix): full → Setup → paste keys
+      → "Open the paste mode" lands on the paste surface COMPLETELY —
+      the Setup view closes, the device rows return to the top, the
+      pair actions show, NO console error (the park's cross-parent
+      insertBefore was killing the switch mid-flight)
+- [ ] And back again: paste → Full → the vault list opens, the rows
+      park into the Setup — the round trip BOTH ways, repeatedly

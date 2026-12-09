@@ -269,7 +269,29 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 4,
+  assert.ok(minor > 1 || patch >= 5,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
+});
+
+test("the park's restore walks REVERSED and never throws across parents", () => {
+  // THE MEASURED: the adjacent parked pair (dev, then devlist) walked
+  // FORWARD — dev's remembered sibling was the still-parked devlist
+  // (the insert landed back in the Setup container) and devlist's was
+  // the BODY's pairbtns (the cross-parent insertBefore → the
+  // DOMException that killed the whole mode switch mid-flight — the
+  // Setup view stayed open over the paste surface).
+  const full = ext("popupfull.js");
+  const park = full.match(/function parkShared\(intoSetup\) \{([\s\S]*?)\n\}/);
+  assert.ok(park, "parkShared exists");
+  assert.ok(park[1].includes(".reverse()"),
+    "the restore walks the parked map REVERSED (the later siblings settle first)");
+  assert.ok(park[1].includes("sib.parentNode === document.body"),
+    "each insert verifies the reference node sits in the home (the body)");
+  assert.ok(park[1].includes("catch"),
+    "each insert falls back to the append — the restore never throws");
+  const listener = full.match(/addEventListener\("lp-mode-change", \(e\) => \{([\s\S]*?)\}\);/);
+  assert.ok(listener && listener[1].includes("try { parkShared"),
+    "the mode switch's cleanup survives a park failure (the views close, " +
+    "the secrets die — the switch must always complete)");
 });

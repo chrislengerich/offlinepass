@@ -568,8 +568,6 @@ const PARKED = {
 const parkedAt = new Map();
 
 function parkShared(intoSetup) {
-  const hosts = new Set(Object.values(PARKED)
-    .map((h) => document.getElementById(h)));
   if (intoSetup && !parkedAt.size) {
     for (const [id, hostId] of Object.entries(PARKED)) {
       const el = document.getElementById(id);
@@ -577,8 +575,26 @@ function parkShared(intoSetup) {
       document.getElementById(hostId).appendChild(el);
     }
   } else if (!intoSetup && parkedAt.size) {
-    for (const [el, sib] of parkedAt) {
-      if (hosts.has(el.parentNode)) el.parentNode.insertBefore(el, sib);
+    // THE REVERSE RESTORE (the measured: the adjacent parked pair — dev
+    // then devlist — threw the restore: walking FORWARD, dev's
+    // remembered sibling was the still-parked devlist (the insert
+    // landed back in the Setup container), and devlist's remembered
+    // sibling was the BODY's pairbtns — an insertBefore across parents,
+    // the DOMException that killed the whole mode switch mid-flight).
+    // Reversing settles the later siblings first; each insert verifies
+    // the reference node sits in the BODY (the home) and falls back to
+    // the append when it doesn't.
+    const entries = [...parkedAt.entries()].reverse();
+    for (const [el, sib] of entries) {
+      try {
+        if (sib && sib.parentNode === document.body) {
+          document.body.insertBefore(el, sib);
+        } else {
+          document.body.appendChild(el);
+        }
+      } catch (e) {
+        document.body.appendChild(el);
+      }
     }
     parkedAt.clear();
   }
@@ -587,13 +603,18 @@ function parkShared(intoSetup) {
 /** THE MODE SWITCH'S CLEANUP: the paste mode's arrival closes every
  *  full-mode view — the editor's plaintext dies with them (the
  *  detail's revealed secrets, the add's generated password) — and the
- *  shared rows unpark. The FULL mode's arrival parks them and touches
- *  NOTHING else (the mode's owner just showed the list — hiding it
- *  here was the boot-in-full-mode bug, the measured). popup.js fires
- *  the event with the mode; the seam stays one-directional. */
+ *  shared rows unpark. THE GUARD: the park's failure (the DOM's
+ *  oddities) must never block the switch's cleanup — the views close
+ *  and the secrets die even if a restore stumbles (the measured: the
+ *  park's throw left the Setup view open over the paste surface). The
+ *  FULL mode's arrival parks and touches nothing else (the mode's
+ *  owner just showed the list — hiding it here was the
+ *  boot-in-full-mode bug). popup.js fires the event with the mode; the
+ *  seam stays one-directional. */
 window.addEventListener("lp-mode-change", (e) => {
-  if (e.detail?.mode === "full") { parkShared(true); return; }
-  parkShared(false);
+  try { parkShared(e.detail?.mode === "full"); }
+  catch (err) { console.error("[offlinepass] the park failed:", err); }
+  if (e.detail?.mode === "full") return;
   stopDetTotp();
   dEls.d_pass.value = "";
   dEls.d_note.value = "";
