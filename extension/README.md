@@ -1,12 +1,16 @@
-# offlinepass Chrome extension (paste receive + autofill)
+# offlinepass Chrome extension (paste receive + the full-mode vault)
 
 Chrome MV3 companion: scan the phone's looping paste QR, decrypt with a
-paired security key (PIN + touch), auto-fill the entry into the tab.
+paired security key (PIN + touch), auto-fill the entry into the tab —
+or, in **full mode**, run the vault in the browser: the sealed store on
+the security key, the git sync, the full CRUD, the TOTP, the QRFT both
+ways.
 
 **Status: the PASTE mode = alpha** (the daily-driver flow — the pair,
 the scan, the fill). **The FULL mode = pre-alpha** (the in-browser
-vault: the sealed store, the sync, the multi-entry fill — in active
-development behind the mode toggle; not for daily data yet).
+vault: the sealed store, the sync, the multi-entry fill — feature-
+complete to the Android's core surface, in active development; not for
+daily data yet).
 
 **The PQ layer (protocol rev 3):** every pairing also generates an
 ML-KEM-768 keypair (the vendored `vendor/mlkem.js` — @noble/post-quantum
@@ -160,13 +164,20 @@ migrates through the guided onboarding instead.
 ## Tests
 
 ```bash
+# The extension's test SUITE (node ≥ 19, no deps): the vault logic, the
+# sealing contracts (the round-trip, the at-rest guarantee, the tamper
+# detection, the multi-recipient), the list rules, the sync E2E (the
+# smart-HTTP fixture + the fake card), the popup's structural contract.
+node --test extension/test/
+
 # The paste-crypto CONTRACT test (node ≥ 19, no deps): wrap.js must
 # decrypt the DEVICE-generated vectors — the same numbers the Android
 # DeviceWrapTest pins. Run from the repo root:
 node extension/test/wrap_contract_test.mjs
 
-# The in-browser self-test: chrome://extensions → offlinepass →
-# the "Run self-test" link on the pair page.
+# The in-browser crypto self-test: the full mode's Setup → "Run the
+# crypto self-test" (or the pair page's link) — the fixed wire-format
+# vectors, no card needed.
 
 # Regenerate the cross-implementation vectors (protocol change only):
 python3 scripts/gen_device_wrap_vectors.py
