@@ -1222,6 +1222,8 @@ document.getElementById("btn_tab_setup").addEventListener("click", openSetup);
 document.getElementById("btn_sync_now").addEventListener("click", syncNow);
 document.getElementById("btn_rerun_setup").addEventListener("click", openOnboard);
 document.getElementById("btn_forget_store").addEventListener("click", forgetStore);
+document.getElementById("btn_goto_paste").addEventListener("click",
+  () => window.dispatchEvent(new CustomEvent("lp-set-mode", { detail: { mode: "paste" } })));
 
 // -- the wiring ------------------------------------------------------------
 

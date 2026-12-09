@@ -130,7 +130,10 @@ the main view; the Setup carries the administrative surface:
   - *The paste keys*: the paired paste-device list (the status + the
     Forget) — the Android's Setup → Paste devices; the rows PARK here
     from the paste mode's bottom (the same nodes, one wiring; the
-    paste mode keeps them at its bottom).
+    paste mode keeps them at its bottom, WITH the pairing actions
+    always offered — the new key and the restore stay reachable while
+    paired) and the **Open the paste mode** action routes back to the
+    paste surface (the scan, the pairing).
   - *The card & the diagnostics*: the crypto self-test (the fixed
     wire-format vectors — the extension vs the phone's protocol
     contract: the HKDF/ECDH/AES-GCM chain, the QRFT chunking, the PQ

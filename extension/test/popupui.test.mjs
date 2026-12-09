@@ -64,6 +64,32 @@ test("the device rows park into the Setup's paste-keys section", () => {
   assert.ok(!popupSrc.includes("devBox.className"),
     "the device row's classes must never be clobbered — classList only " +
     "(the measured: the className assignment wiped the mode's hidden)");
+  // THE PAIRING ALWAYS OFFERED in the paste mode: the device count
+  // never hides the pair buttons again (the re-pair/add + the restore
+  // stay reachable while paired — the Android's Paste devices shape).
+  assert.ok(!popupSrc.includes('pairbtns.classList.toggle("hidden", devices.length'),
+    "the pair buttons must not hide once a key pairs");
+  assert.ok(popupSrc.includes("function setMode(") &&
+    popupSrc.includes('addEventListener("lp-set-mode"'),
+    "the mode's single write path + the Setup's return-path listener");
+  // THE BLOCK GROUPS: the pair actions sit between the device rows and
+  // the scan button (the paste keys block, one place).
+  const devlistIdx = html.indexOf('id="devlist"');
+  const pairIdx = html.indexOf('id="pairbtns"');
+  const scanIdx = html.indexOf('id="btn_scan"');
+  assert.ok(devlistIdx < pairIdx && pairIdx < scanIdx,
+    "the paste keys block: the rows, then the pair actions, then the scan");
+});
+
+test("the Setup's paste keys route back to the paste surface", () => {
+  const pasteIdx = html.indexOf('id="setup_pastekeys"');
+  const gotoIdx = html.indexOf('id="btn_goto_paste"');
+  const cardIdx = html.indexOf("The card &amp; the diagnostics");
+  assert.ok(gotoIdx > pasteIdx && gotoIdx < cardIdx,
+    "the 'Open the paste mode' action sits in the paste-keys section");
+  const full = ext("popupfull.js");
+  assert.ok(full.includes('dispatchEvent(new CustomEvent("lp-set-mode"'),
+    "the full module asks for the mode through the event (the one-directional seam)");
 });
 
 test("the full mode's views exist and start hidden", () => {

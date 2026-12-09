@@ -213,3 +213,10 @@ the card's LED; the status line narrates each one.
       popup's h1, the scan, the pair, the self-test) — no linuxpass
       remnants (the scan.js's wire-compat acceptance of the
       0.10.9-era 'linuxpass-device' type stays, by design)
+- [ ] The paste keys block in the PASTE mode groups: the status, the
+      rows with the Forget, then the two pairing actions — ALWAYS
+      offered (paired or not, the re-pair/add + the restore stay
+      reachable; the count no longer hides them)
+- [ ] The Setup's paste keys section carries the **Open the paste
+      mode** action: clicking lands on the paste surface (the scan,
+      the pairing) — the parked rows return to the bottom on the way

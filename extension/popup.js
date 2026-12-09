@@ -43,12 +43,12 @@ function applyMode() {
     vault.classList.add("hidden");
     scan.classList.remove("hidden");
     scan.classList.remove("secondary");
-    // THE UNPAIRED PASTE = THE STATE 0: both pairing paths shown — the
-    // scan of the phone's existing record (the restore) or the new-key
-    // pairing (the credential creation + the phone's scan of the QR).
-    LpStore.devices().then((devices) => {
-      pairbtns.classList.toggle("hidden", devices.length > 0);
-    });
+    // THE PAIRING ALWAYS OFFERED: the paste keys block IS the paste
+    // mode's pairing surface — the paired status + the rows with the
+    // Forget above, the two actions below (the new key, the restore) —
+    // the Android's Setup → Paste devices shape, in the paste mode's
+    // home. The unpaired first run uses the same two; nothing hides
+    // once a key pairs.
   }
   // THE SEAM'S SIGNAL: the full-mode module closes its views on the
   // switch (the editor's plaintext dies with them) and parks/unparks
@@ -57,16 +57,21 @@ function applyMode() {
   window.dispatchEvent(new CustomEvent("lp-mode-change", { detail: { mode } }));
 }
 
-document.getElementById("mode_paste").addEventListener("click", async () => {
-  mode = "paste";
-  await chrome.storage.local.set({ mode });
-  applyMode();
-});
-document.getElementById("mode_full").addEventListener("click", async () => {
-  mode = "full";
-  await chrome.storage.local.set({ mode });
-  applyMode();
-});
+// THE MODE'S SINGLE WRITE PATH: the bar's tabs and the full mode's
+// "Open the paste mode" action (the lp-set-mode event) both land here —
+// the persist + the apply, one place.
+function setMode(next) {
+  mode = next;
+  chrome.storage.local.set({ mode }).then(applyMode);
+}
+document.getElementById("mode_paste").addEventListener("click", () => setMode("paste"));
+document.getElementById("mode_full").addEventListener("click", () => setMode("full"));
+// THE SEAM'S RETURN PATH: the full mode's Setup (the paste keys) asks
+// for the paste surface — the event carries the mode, popup.js applies
+// (the one-directional seam: the full module never touches the mode
+// directly).
+window.addEventListener("lp-set-mode",
+  (e) => setMode(e.detail?.mode === "full" ? "full" : "paste"));
 
 chrome.storage.local.get("mode", (v) => {
   mode = v.mode === "full" ? "full" : "paste"; // the default = paste
