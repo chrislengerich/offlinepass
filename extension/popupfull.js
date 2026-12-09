@@ -608,7 +608,18 @@ function parkShared(intoSetup) {
 window.addEventListener("lp-mode-change", (e) => {
   try { parkShared(e.detail?.mode === "full"); }
   catch (err) { console.error("[offlinepass] the park failed:", err); }
-  if (e.detail?.mode === "full") return;
+  if (e.detail?.mode === "full") {
+    // THE TABS' STATE (the user's report: full → Setup → paste → full
+    // kept the setup tab highlighted over the vault screen): the
+    // paint lives in showView, which the mode switches bypass — the
+    // paste's sojourn left the setup tab's "on" (invisible while the
+    // tabs hid in paste). The full's arrival lands on the MODE'S HOME
+    // explicitly: the vault list, the vault tab's highlight (the
+    // views were already closed by the paste's cleanup — no cross-
+    // mode view state to preserve).
+    showView(null);
+    return;
+  }
   stopDetTotp();
   dEls.d_pass.value = "";
   dEls.d_note.value = "";

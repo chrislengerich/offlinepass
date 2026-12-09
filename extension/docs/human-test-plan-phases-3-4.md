@@ -283,3 +283,7 @@ the card's LED; the status line narrates each one.
       top; they're in the Setup's paste-keys section from the first
       paint (the storage-callback vs the deferred-module race, the
       module's self-heal)
+- [ ] THE TAB/VIEW AGREEMENT: full → Setup → paste → full — the vault
+      list shows WITH the Vault tab highlighted (the setup tab's stale
+      highlight gone); every round trip leaves the tab and the screen
+      agreeing

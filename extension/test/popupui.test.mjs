@@ -269,7 +269,7 @@ test("the mode-sized windows: the switch resizes, the creates match, the version
   const manifest = JSON.parse(readFileSync(
     path.join(here, "../manifest.json"), "utf8"));
   const [, minor, patch] = manifest.version.split(".").map(Number);
-  assert.ok(minor > 1 || patch >= 14,
+  assert.ok(minor > 1 || patch >= 15,
     `the manifest version (${manifest.version}) must ride the recent ` +
     "behavior changes — bump it when the reload matters");
 });
@@ -453,4 +453,18 @@ test("the boot's park self-heals (the storage-callback's race)", () => {
   assert.ok(full.includes(
     'if (document.body.classList.contains("fullmode")) parkShared(true);'),
     "the module's evaluation self-heals the missed boot event");
+});
+
+test("the full's arrival lands on the mode's home (the tab/view agreement)", () => {
+  // THE MEASURED (full → Setup → paste → full): the paste's sojourn
+  // left the setup tab's "on" (the paint lives in showView, which the
+  // mode switches bypass) — the full's arrival showed the vault under
+  // a highlighted SETUP tab. The listener's full branch lands on the
+  // mode's home explicitly (the vault list + the vault tab's paint).
+  const full = ext("popupfull.js");
+  const listener = full.match(/addEventListener\("lp-mode-change", \(e\) => \{([\s\S]*?)\}\);/);
+  assert.ok(listener, "the mode-change listener exists");
+  assert.ok(listener[1].includes("showView(null);"),
+    "the full's arrival = showView(null) — the tab's paint and the " +
+    "vault's visibility agree");
 });
