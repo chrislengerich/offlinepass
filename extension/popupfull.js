@@ -884,6 +884,62 @@ document.getElementById("btn_a_regen").addEventListener("click",
   () => { aEls.a_pass.value = genPassword(); addPwVisible(true); });
 document.getElementById("btn_sl_alias").addEventListener("click", createAddAlias);
 
+// -- THE SCAN SURFACE (the camera + the canvas; the modes route here) -------
+// The TOTP enrollment now; the export's render and the QRFT's import
+// join with their views.
+
+const scanSec = document.getElementById("qrscan");
+const scanVideo = document.getElementById("scan_video");
+const scanCanvas = document.getElementById("scan_canvas");
+const scanStatus = document.getElementById("scan_status");
+let scanAbort = null;
+
+function openScan(title) {
+  document.getElementById("scan_title").textContent = title;
+  scanVideo.classList.remove("hidden");
+  scanCanvas.classList.add("hidden");
+  scanStatus.textContent = "starting the camera…";
+  scanSec.classList.remove("hidden");
+  scanAbort = new AbortController();
+}
+
+function closeScan() {
+  if (scanAbort) { scanAbort.abort(); scanAbort = null; }
+  scanSec.classList.add("hidden");
+}
+
+document.getElementById("btn_scan_back").addEventListener("click", closeScan);
+
+/** THE TOTP ENROLLMENT (the Android's raw-QR scan rule): the scanned
+ *  URI PRE-FILLS the detail's field — it never saves alone; the Save
+ *  commits it after the review (the live code confirms it decodes). */
+async function enrollTotpScan() {
+  if (!detEntry) return;
+  openScan("Scan the TOTP QR (an otpauth:// code)");
+  try {
+    const { scanSingleQr } = await import("./qrft-both.js");
+    const text = await scanSingleQr(scanVideo,
+      (s) => { scanStatus.textContent = s; }, scanAbort.signal);
+    closeScan();
+    if (!text.startsWith("otpauth://")) {
+      log("not an otpauth:// QR — nothing enrolled");
+      return;
+    }
+    dEls.d_totp.value = text;
+    startDetTotp();
+    log("the URI scanned — review it, then Save");
+  } catch (e) {
+    if (String(e && e.message).includes("cancelled")) {
+      scanStatus.textContent = "cancelled";
+      return;
+    }
+    closeScan();
+    log("the scan failed: " + (e && e.message || e));
+  }
+}
+
+document.getElementById("btn_totp_scan").addEventListener("click", enrollTotpScan);
+
 // -- the wiring ------------------------------------------------------------
 
 const syncBtn = document.createElement("button");

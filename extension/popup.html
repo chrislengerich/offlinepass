@@ -84,6 +84,18 @@
     <label>Notes<textarea id="a_note" rows="3"></textarea></label>
     <div class="frow"><button id="btn_add_save" style="flex:1;margin:0;">Save</button></div>
   </section>
+  <!-- THE SCAN SURFACE: the TOTP enrollment's single QR (the camera),
+       the export's rendered frames (the canvas), the QRFT import's
+       frames (the camera) — the mode picks which half shows. -->
+  <section id="qrscan" class="hidden view">
+    <div class="frow">
+      <button id="btn_scan_back" class="secondary short">← Cancel</button>
+      <strong id="scan_title" style="flex:1;font-size:0.9rem;"></strong>
+    </div>
+    <video id="scan_video" autoplay muted playsinline style="max-width:100%;"></video>
+    <canvas id="scan_canvas" class="hidden" style="max-width:100%;"></canvas>
+    <div id="scan_status" style="font-size:0.75rem;color:#bbb;"></div>
+  </section>
   <!-- THE DETAIL (the Android's EntryDetailScreen): the editable fields,
        the per-field copy, the show/hide, the live TOTP, the save, the
        delete, the fill-from-the-field (the secret's already revealed —
@@ -99,7 +111,7 @@
     <label>Email<div class="frow"><input id="d_email"><button id="d_copy_email" class="secondary short">Copy</button></div></label>
     <label>URLs<input id="d_urls" placeholder="comma-separated"></label>
     <label>Password<div class="frow"><input id="d_pass" type="password"><button id="btn_pass_show" class="secondary short">Show</button><button id="d_copy_pass" class="secondary short">Copy</button></div></label>
-    <label>TOTP URI<div class="frow"><input id="d_totp" placeholder="otpauth://… (the paste or the scan fills it)"></div>
+    <label>TOTP URI<div class="frow"><input id="d_totp" placeholder="otpauth://… (the paste or the scan fills it)"><button id="btn_totp_scan" class="secondary short">Scan QR</button></div>
       <div id="d_totp_code" class="totp"></div>
     </label>
     <label>Notes<textarea id="d_note" rows="3"></textarea></label>
