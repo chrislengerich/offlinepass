@@ -87,3 +87,15 @@ test("no duplicate ids in the popup page", () => {
   const dupes = all.filter((id, i) => all.indexOf(id) !== i);
   assert.deepEqual(dupes, [], "the duplicate ids: " + dupes.join(", "));
 });
+
+test("the ⚡/✨ rows are gone — their flow folded into the Add Entry form", () => {
+  const full = ext("popupfull.js");
+  for (const gone of ["Generate & save", "Alias & save", "genrow", "aliasrow",
+    "generateAndSave", "generateAliasAndSave"]) {
+    assert.ok(!full.includes(gone),
+      `popupfull.js must not carry the list row's '${gone}' — it lives in the Add Entry form now`);
+  }
+  for (const id of ["btn_add_fill", "btn_add_save", "btn_sl_alias"]) {
+    assert.ok(htmlIds.has(id), "the add form needs #" + id);
+  }
+});

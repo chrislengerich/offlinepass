@@ -265,8 +265,13 @@ async function openSheet() {
   // THE SEARCH: the stub-content filter (the name/username/urls — the
   // Android's rule; the full content = the per-item unlock). The
   // re-render runs off the session-cached manifest — zero card ops.
+  // THE ONCE GUARD: syncNow's openSheet re-runs here — a second
+  // listener would render N times per keystroke.
   const search = document.getElementById("vaultsearch");
-  search.addEventListener("input", () => renderList(search.value));
+  if (!search.dataset.bound) {
+    search.dataset.bound = "1";
+    search.addEventListener("input", () => renderList(search.value));
+  }
 }
 
 /** THE LIST'S RENDER: the site-ranked, filtered, count-headed — the
@@ -451,90 +456,6 @@ function genPassword() {
   const buf = new Uint32Array(16);
   crypto.getRandomValues(buf);
   return Array.from(buf, (v) => alphabet[v % alphabet.length]).join("");
-}
-
-/** THE ⚡ GENERATE + SAVE + FILL: the vault write (the vaultWrite's
- *  shared shape: the decrypt → the site+identity upsert → the
- *  re-encrypt/commit/push → the re-seal) → the fill (the generated
- *  password is in memory — no decrypt needed). */
-async function generateAndSave() {
-  try {
-    if (!pageHost) throw new Error("no site context — open from a site's tab");
-    const username = genUser.value.trim();
-    const password = genPassword();
-    const { upsertItem } = await import("./vault.js");
-    const newItem = {
-      data: {
-        metadata: { itemUuid: "", name: pageHost, note: "" },
-        content: {
-          itemUsername: username, itemEmail: "", password,
-          urls: ["https://" + pageHost], modifyTime: 0,
-        },
-      },
-    };
-    let existing = null;
-    const { out } = await vaultWrite((env) => {
-      existing = findUpsertTarget(env, newItem);
-      if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
-      upsertItem(env, newItem);
-    });
-    log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓ (the local commit — the sync merges)") +
-      " — filling…");
-    // THE FILL: the generated password is in memory — no decrypt.
-    const res = await window.__lpFillTab(password, username, tabId);
-    log(`filled (${res.count} password field(s))`);
-    genUser.value = "";
-  } catch (e) {
-    log("the generate failed: " + (e && e.message || e));
-  }
-}
-
-/** THE ✨ GENERATE-ALIAS + SAVE + FILL: the SL item's key (the per-item
- *  decrypt — a push) → the chain (the options → the default domain →
- *  the create) → the vault write (the vaultWrite's shared shape) →
- *  the fill (the generated password in memory). The SL-limit failure =
- *  the honest toast, no save. */
-async function generateAliasAndSave() {
-  try {
-    if (!pageHost) throw new Error("no site context — open from a site's tab");
-    const username = aliasUser.value.trim();
-    // THE SL ITEM: the manifest's SL-host entry (the metadata is in
-    // memory after push 1 — the linked check needs no extra decrypt).
-    const slEntry = (session.manifest || []).find((m) =>
-      (m.urls || []).some((u) => u.includes("simplelogin.io")));
-    if (!slEntry) throw new Error("SimpleLogin is not linked");
-    log("Decrypting the SimpleLogin key (a touch)…");
-    const slSec = await session.secretFor(slEntry.uuid);
-    const apiKey = slSec?.password;
-    if (!apiKey) throw new Error("the SimpleLogin key is blank");
-    const { createSlChain } = await import("./lib/slchain.js");
-    const alias = await createSlChain().createAlias(apiKey, pageHost);
-    log(`The alias created: ${alias} — saving…`);
-    const password = genPassword();
-    const { upsertItem } = await import("./vault.js");
-    const newItem = {
-      data: {
-        metadata: { itemUuid: "", name: pageHost, note: "" },
-        content: {
-          itemUsername: username || alias, itemEmail: alias, password,
-          urls: ["https://" + pageHost], modifyTime: 0,
-        },
-      },
-    };
-    let existing = null;
-    const { out } = await vaultWrite((env) => {
-      existing = findUpsertTarget(env, newItem);
-      if (existing) newItem.data.metadata.itemUuid = existing.data.metadata.itemUuid;
-      upsertItem(env, newItem);
-    });
-    log((existing ? "Updated" : "Saved") + (out.pushed ? " + pushed ✓" : " ✓") +
-      " — filling…");
-    const res = await window.__lpFillTab(password, username || alias, tabId);
-    log(`filled (${res.count} password field(s))`);
-    aliasUser.value = "";
-  } catch (e) {
-    log("the alias failed: " + (e && e.message || e));
-  }
 }
 
 
@@ -849,11 +770,17 @@ function closeAdd() {
   showView(null);
 }
 
-async function saveAdd() {
+async function saveAdd(fillAfter = false) {
   try {
     const url = aEls.a_url.value.trim();
     if (!url) { log("the URL is required"); return; }
     const host = window.LpMatch.hostOf(url) || url;
+    // THE FILL'S CARGO (captured BEFORE the view's close clears it):
+    // the generated password is in memory — the fill needs no decrypt.
+    // The fill's username = the typed one, or the alias when the SL
+    // generation rode the email field (the ✨ row's old rule).
+    const password = aEls.a_pass.value;
+    const username = aEls.a_user.value || aEls.a_email.value.trim();
     const { upsertItem } = await import("./vault.js");
     const newItem = {
       data: {
@@ -861,7 +788,7 @@ async function saveAdd() {
         content: {
           itemUsername: aEls.a_user.value,
           itemEmail: aEls.a_email.value.trim(),
-          password: aEls.a_pass.value,
+          password,
           urls: [url], modifyTime: 0, totpUri: "",
         },
       },
@@ -874,6 +801,10 @@ async function saveAdd() {
     });
     log((existing ? "Updated" : "Saved") +
       (out.pushed ? " + pushed ✓" : " ✓ (the local commit)"));
+    if (fillAfter) {
+      const res = await window.__lpFillTab(password, username, tabId);
+      log(`filled (${res.count} password field(s))`);
+    }
     closeAdd();
   } catch (e) {
     log("the save failed: " + (e && e.message || e));
@@ -914,7 +845,8 @@ async function createAddAlias() {
 
 document.getElementById("btn_addentry").addEventListener("click", openAdd);
 document.getElementById("btn_add_back").addEventListener("click", closeAdd);
-document.getElementById("btn_add_save").addEventListener("click", saveAdd);
+document.getElementById("btn_add_save").addEventListener("click", () => saveAdd(false));
+document.getElementById("btn_add_fill").addEventListener("click", () => saveAdd(true));
 document.getElementById("btn_a_show").addEventListener("click",
   () => addPwVisible(!addShowPw));
 document.getElementById("btn_a_regen").addEventListener("click",
@@ -1238,50 +1170,12 @@ syncBtn.textContent = "Sync the vault (fetch + seal)";
 syncBtn.onclick = syncNow;
 document.getElementById("vault").prepend(syncBtn);
 
-// THE ⚡ GENERATE ROW: the optional username + the generate — the save
-// (the site+identity upsert) rides the same session, the fill = free
-// (the generated password never needs a decrypt).
-const genRow = document.createElement("div");
-genRow.id = "genrow";
-genRow.style.cssText = "display:flex;gap:4px;margin:6px 0;";
-const genUser = document.createElement("input");
-genUser.placeholder = "username (optional)";
-genUser.style.cssText = "flex:1;box-sizing:border-box;padding:6px;font-size:0.8rem;" +
-  "background:#0f1116;color:#eee;border:1px solid #2a2e37;border-radius:6px;";
-const genBtn = document.createElement("button");
-genBtn.style.cssText = "width:auto;margin:0;padding:6px 10px;font-size:0.8rem;";
-genBtn.textContent = "⚡ Generate & save";
-genBtn.onclick = generateAndSave;
-genRow.append(genUser, genBtn);
-document.getElementById("vault").appendChild(genRow);
-
-// THE ✨ ALIAS ROW: only when the manifest carries the SL item (the
-// linked check = the metadata scan — no extra decrypt). The visibility
-// toggles the INLINE display (the .hidden class loses to the inline
-// flex).
-function refreshAliasRow() {
-  const linked = (session?.manifest || []).some((m) =>
-    (m.urls || []).some((u) => u.includes("simplelogin.io")));
-  aliasRow.style.display = linked ? "flex" : "none";
-}
-const aliasRow = document.createElement("div");
-aliasRow.id = "aliasrow";
-aliasRow.style.cssText = "display:none;gap:4px;margin:6px 0;";
-const aliasUser = document.createElement("input");
-aliasUser.placeholder = "username (optional — the alias fills the email)";
-aliasUser.style.cssText = genUser.style.cssText;
-const aliasBtn = document.createElement("button");
-aliasBtn.style.cssText = "width:auto;margin:0;padding:6px 10px;font-size:0.8rem;";
-aliasBtn.textContent = "✨ Alias & save";
-aliasBtn.onclick = generateAliasAndSave;
-aliasRow.append(aliasUser, aliasBtn);
-document.getElementById("vault").appendChild(aliasRow);
-// The refresh hook: the sheet's open re-evaluates the alias row.
-const _origOpen = openSheet;
-openSheet = async function () {
-  await _origOpen.apply(this, arguments);
-  refreshAliasRow();
-};
+// THE ADD ENTRY'S SAVE & FILL: the ⚡ row's one-step signup flow, folded
+// into the full form — the generated password fills the open tab right
+// after the save (the in-memory value, no decrypt). The button exists
+// only when the popup was opened FROM a site's tab (the ?tab= capture);
+// the alias + the generation already live in this form.
+document.getElementById("btn_add_fill").classList.toggle("hidden", tabId == null);
 
 (async () => {
   if (!(await gateOrRun())) return;

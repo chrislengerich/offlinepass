@@ -85,11 +85,14 @@
       <strong style="flex:1;font-size:0.9rem;">Add entry</strong>
     </div>
     <label>URL<input id="a_url" placeholder="https://…"></label>
-    <label>Email<div class="frow"><input id="a_email"><button id="btn_sl_alias" class="secondary short hidden">✨ SimpleLogin alias</button></div></label>
+    <label>Email<div class="frow"><input id="a_email"><button id="btn_sl_alias" class="secondary short hidden" title="Creates a REAL alias on the SimpleLogin account (the linked SL entry's key — one touch) and lands it in this field. The save's push rides the PAT, not this.">✨ SimpleLogin alias</button></div></label>
     <label>Username<input id="a_user"></label>
     <label>Password<div class="frow"><input id="a_pass"><button id="btn_a_show" class="secondary short">Hide</button><button id="btn_a_regen" class="secondary short">Regen</button></div></label>
     <label>Notes<textarea id="a_note" rows="3"></textarea></label>
-    <div class="frow"><button id="btn_add_save" style="flex:1;margin:0;">Save</button></div>
+    <div class="frow">
+      <button id="btn_add_save" style="flex:1;margin:0;">Save</button>
+      <button id="btn_add_fill" class="hidden" style="flex:1;margin:0;">Save &amp; fill</button>
+    </div>
   </section>
   <!-- THE SCAN SURFACE: the TOTP enrollment's single QR (the camera),
        the export's rendered frames (the canvas), the QRFT import's
