@@ -6,7 +6,64 @@ is folded into the release notes (`scripts/release.sh` writes
 `RELEASE_NOTES.md` at build stage) and any standing README claims are
 updated; the entries then move under that release's version heading here.
 
-## v0.11.0 (unreleased)
+## v0.11.1
+
+### Extension — the full mode
+
+- **The in-browser vault reaches the Android's core surface** — the
+  site-ranked list (the all-words search, the persisted sort chip, the
+  modified dates, the ⏱ marker); the detail view (every field editable,
+  the per-field copy, the show/hide, the LIVE TOTP code with the
+  countdown, the regen, the save, the delete — the secret half behind
+  one touch, cleared on close); the add-entry form with the ✨
+  Generate-the-email SimpleLogin link. The modes are SEPARATED — the
+  paste tab and the full tab each carry only their own furniture.
+- **The Setup tab** — the sync with the PAT's state, the paste keys, the
+  card & diagnostics with the crypto self-test, the vault's data
+  (import/export), the danger zone's forget-the-store.
+- **TOTP enrollment by camera scan** (the URI never saves unreviewed)
+  and **the QRFT export picker + the import** (single = the item object,
+  multi = the array — the phone's import reads both; Proton/Google CSV +
+  the phone's QRFT, one commit per batch).
+- **The toolbar surfaces the open window** — the recreate bug's two
+  layers (no tabs permission → undefined urls; stale single-slot ids):
+  the window ledger + the onRemoved pruning = one surface, focused on
+  the re-click; the window resizes per mode.
+- **The pushes actually reach the remote** — the persist-era push passed
+  isogit a parameter it does not have (`httpUrl` vs `url`): every commit
+  through that path silently stayed local while the log said "the push
+  failed". The E2E pins the push round-trip.
+- **The exit releases the smart card connector** — the worker's release
+  used a dynamic import, which service workers ban; the static import +
+  the ledger's onRemoved + the verify-then-retry disable. **Deeper: the
+  Connector is DISABLED BY DEFAULT** — enabled only around each actual
+  card request; the PIN asks once per card-power session; the "Release
+  card on exit" toggle is gone (moot).
+- **The card sim's coverage exhausts the software-testable surface** —
+  the four audit gaps closed (the vaultWrite's ENABLE/DISABLE
+  arbitration split pinned behaviorally, the readiness probe
+  advises-never-blocks, the PIN burn-guard at the wire, the
+  seal↔card full circle) + the behavioral APDU whitelist fixture.
+- **The paste pairing always offered; the brand unified; the crash
+  fixes** (the null-manifest render, the stray identifier in the list's
+  count line, the garbage TOTP secret's decline).
+
+### Android
+
+- No app changes (the APK re-cut for the repository machinery below).
+
+### Repository
+
+- **The F-Droid repo + git-derived versioning + the release toolchain's
+  test suite** — the fdroid deployment on the gh-pages branch (the same
+  YubiKey-signed APKs as the GitHub releases; one trust root; the
+  versionCode==gitCount and index-cert==APK-cert invariants gating the
+  deploy), versionCode = the rev-list count / versionName = `git
+  describe` with the auto-bump + tag (`build`), and
+  `scripts/test-release.sh` (20 sandboxed tests incl. the live-card
+  tier). Runbook: `docs/fdroid-runbook.md`.
+
+## v0.11.0
 
 ### Android
 
@@ -65,59 +122,6 @@ updated; the entries then move under that release's version heading here.
      a dedicated Setup action lands (the same re-key flow).
 
 ### Extension
-
-- **The full mode grows its Android parity** — the in-browser vault's
-  surface rebuilt: the site-ranked list (the all-words search, the
-  persisted sort chip, the modified dates, the ⏱ marker); the detail
-  view (every field editable, the per-field copy, the show/hide, the
-  LIVE TOTP code with the countdown, the regen, the save, the delete —
-  the secret half with one touch, cleared on close); the add-entry
-  form with the ✨ Generate-the-email SimpleLogin link under the email;
-  the TOTP enrollment by camera scan (the URI never saves unreviewed);
-  the QRFT export picker (single = the item object, multi = the array
-  — the phone's import reads both) and the import (Proton/Google CSV +
-  the phone's QRFT — one commit per batch); the **Setup tab** (the
-  sync with the PAT's state, the paste keys, the card & diagnostics
-  with the crypto self-test, the vault's data, the danger zone's
-  forget-the-store). The modes are SEPARATED — each surface carries
-  only its own furniture.
-- **The toolbar surfaces the open window** — the recreate bug's two
-  layers fixed: the single-instance scan could never see the open
-  surface (no tabs permission → the populated tabs' urls are
-  undefined), and the single-slot tracking left stale ids after the
-  popup's navigations (the scan window opened untracked while the slot
-  pointed at the closed popup). The window ledger + the onRemoved
-  pruning = one surface, focused on the re-click; the window resizes
-  per mode (the paste's 320×600, the full's 560×720).
-- **The extension's pushes actually reach the remote** — the
-  persist-era push passed isogit a parameter it does not have
-  (`httpUrl` vs `url`): every commit through that path silently stayed
-  local while the log said "the push failed" as if routine. Fixed; the
-  E2E pins the push (the edit/delete/import round-trips to a fresh
-  clone).
-- **The exit releases the smart card connector** — the worker's
-  release used a dynamic import, which the service worker BANS
-  (`import() is disallowed…`): the disable threw every time, so the
-  Connector stayed enabled after the exit. The static import + the
-  ledger's onRemoved (the deterministic surface's death) + the
-  verify-then-retry disable (the Connector's own worker defers the
-  disable while it holds the live SCard session) = the Connector flips
-  OFF on every close; the container's pcscd reclaims the card.
-  **Deeper: the Connector is now DISABLED BY DEFAULT** — enabled only
-  around each actual card request (the envelope; the pcscd interleaves
-  between any two requests), and the card remembers its PIN
-  verification across the envelopes (the PIN asks once per
-  card-power session, never per request; the admin PIN is never
-  requested). The "Release card on exit" toggle is gone (moot).
-- **The paste mode's pairing is always offered** — the paste keys
-  block (the status, the Forget, the new-key and the restore actions)
-  groups in one place and stays reachable while paired; the Setup's
-  paste keys section routes back to the paste surface.
-- **The brand unified** — every window titles offlinepass (the
-  manifest's name); codeload.github.com leaves the manifest (nothing
-  fetched it); the crash fixes ride along (the null-manifest render in
-  the touch-prompt window, the stray identifier in the list's count
-  line, the garbage TOTP secret's decline).
 
 - **Hybrid PQ pastes** — pairing now also generates an ML-KEM-768 key
   (the vendored `vendor/mlkem.js`, @noble/post-quantum — deterministic

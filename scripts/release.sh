@@ -188,85 +188,26 @@ cmd_build() {
     fi
   fi
   if [ ! -f "$STAGE/RELEASE_NOTES.md" ] || [ "${OFFLINEPASS_RENOTES:-0}" = 1 ]; then
+    # DRAFT SEED: a forgetful build must never ship the PREVIOUS
+    # release's notes by accident. The real notes live in
+    # docs/update-notes.md — fold its top unreleased section into the
+    # staged file before publish (or re-run build with
+    # OFFLINEPASS_RENOTES=1 after editing here).
     cat > "$STAGE/RELEASE_NOTES.md" <<NOTES
 ## offlinepass v$VERSION
 
+(DRAFT SEED — replace before publish: fold the unreleased section of
+docs/update-notes.md into real notes, then edit this staged file, or
+re-run build with OFFLINEPASS_RENOTES=1.)
+
 ### Android (com.offlinepass.app)
-- **The post-quantum decrypt layer (in code; the enrollment UI withheld
-  for now)** — the vault's decrypt dispatch now supports a software
-  ML-KEM-768+X25519 recipient (RFC 9980) beside the card's DEC key, and
-  the whole hybrid-multi-recipient machinery is tested against
-  gpg-generated fixtures and the cross-tool interop suite. The PQ
-  recipient's intended home is a card's ML-KEM composite DEC slot (the
-  decrypt seam ships today, awaiting the card hardware); the
-  software-key enrollment UI returns with it. Envelopes remain fully
-  gpg-compatible either way.
-- **The screenlock signing key is now RSA-2048 on StrongBox** — new
-  screenlock enrollments generate an RSA-2048 key backed by the secure
-  element when the device declares it (the TEE otherwise), signing
-  commits with PSS/SHA-384: the commit history's authorship survives
-  what the NIST P-256 curve does not (the key's public half is public by
-  design — GitHub carries it). The key is born with the encrypt/decrypt
-  capabilities too, ready for a future recipient role. Existing
-  deployments keep their EC P-256 key signing until an explicit
-  re-enroll; both generations verify through
-  scripts/verify-commit-sig.py.
-- **A PQ card's decrypt works** — a security key whose DEC slot carries
-  the ML-KEM composite (RFC 9980; Nitrokey-3-class firmware) decrypts
-  the vault through the same PIN + touch flow: the composite ciphertext
-  goes to the card verbatim and the card does the PQ math internally.
-  Proven against BouncyCastle's reference implementation; the hardware
-  is the gate for the rest.
-- **The crypto library upgrade** — Bouncy Castle now builds from source
-  at a pinned SHA (scripts/build-bc.sh → the local Maven repo): the
-  post-quantum OpenPGP layer (RFC 9980) is not on Maven Central yet, so
-  the supply chain is the script + the SHA — every byte of the crypto
-  library is inspectable, the diff vs upstream is tooling-only. The gpg
-  story is unchanged and proven: gpg 2.4 (no PQ support) still opens
-  PQ-bearing vaults via its own key; gpg 2.5+ understands the PQ
-  recipient natively.
+- TODO
 
-- **Migrating the screenlock signer to RSA-2048 (the P-256-signed
-  installs)** — the upgrade itself changes nothing: the existing EC
-  P-256 key keeps signing. The migration = a deliberate two-tap
-  sequence, safe by construction (the new RSA-2048 key is generated and
-  validated FIRST; the legacy key stays in the keystore as the
-  rollback, and nothing is deleted):
-  1. Setup → the Commit-signer section → **"Use the YubiKey (touch to
-     sign)"** — the mode moves to the card; the screenlock key is
-     untouched.
-  2. → **"Re-enable screenlock signing"** — the enroll detects the
-     legacy generation and re-keys: the RSA-2048 key is generated
-     (StrongBox when the device declares it; expect a 5-12 s pause —
-     the secure element is slow), the card re-signs the enrollment
-     cert, and the status names the move ("The signer moved to
-     RSA-2048 — the legacy EC key retained").
-  3. The commits now sign with RSA-2048-PSS —
-     scripts/verify-commit-sig.py verifies them through its RSA branch.
-     The legacy EC key remains in the keystore; the un-enroll stays the
-     only deletion. The YubiKey-less deployments keep EC signing until
-     a dedicated Setup action lands (the same re-key flow).
-
-### Chrome extension
-- **Hybrid PQ pastes** — pairing now also generates an ML-KEM-768 key
-  (the vendored vendor/mlkem.js, @noble/post-quantum — deterministic
-  across Chromebooks, no browser-API roulette). Pastes from a current
-  phone wrap their key under the hybrid of ML-KEM and ECDH: a QR
-  recorded off the screen is confidential under ML-KEM alone, so a
-  future P-256 break recovers nothing from it. The touch ceremony is
-  unchanged (one touch unwraps both secrets), the pairing QR grows about
-  7 frames once, and old extensions keep working — every paste still
-  carries the rev-2 blob they read.
+### Extension
+- TODO
 
 ### Repository
-- **The cross-tool proofs, scripted** —
-  scripts/test_pq_envelope_interop.py (the gpg-decodes-a-PQ-bearing-vault
-  property), scripts/test_verify_commit_sig.py (all three signer
-  generations' verify branches), and the paste-protocol vectors extended
-  to the hybrid format — the Android, the extension, and the python
-  sides assert the same fixed numbers.
-- The paste protocol spec (docs/extension-protocol.md) is rev 3; the
-  key-type matrix and the threat posture live in the top-level README.
+- TODO
 NOTES
   fi
   checksums
