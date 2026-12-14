@@ -36,7 +36,22 @@ Key Features:
 
 Getting Started:
 - Grab an Android phone and Yubikey if you don't have one already.
-- Download the most recent release APK of the Android app from https://github.com/chrislengerich/offlinepass/releases/
+- **Install** — F-Droid client: Repositories → ➕ → scan:
+
+<p align="center">
+  <img src="fdroid/repo-qr.png" alt="Add the offlinepass F-Droid repo" width="220">
+</p>
+
+  [https://chrislengerich.github.io/offlinepass/fdroid/repo](https://chrislengerich.github.io/offlinepass/fdroid/repo)
+  (the client pins the fingerprint on first add — verify it matches):
+
+```
+Fingerprint: d3d5 7795 6234 588b 6a68 eebe 7370 a3e0 9beb d267
+             666c ff0b 43b3 f763 637f b2a3
+```
+
+- or direct: download the most recent release APK of the Android app
+  from https://github.com/chrislengerich/offlinepass/releases/
 - Setup your key and app per instructions in [`android/README.md`](android/README.md)
 
 ## License
@@ -153,6 +168,9 @@ offlinepass/
 ├── extension/              # Chrome MV3 extension: scan/pair/decrypt/autofill
 │   ├── README.md           #   install, security model, the contract test
 │   └── test/               #   the paste-crypto contract test (node)
+├── fdroidrepo/             # personal F-Droid repo: config + metadata
+│                           #   (scripts/release.sh repo deploys fdroid/repo
+│                           #   to the gh-pages branch — GitHub Pages)
 ├── scripts/                # release pipeline + generators — README covers each
 │   └── README.md
 └── docs/                   # design, work plan, testing plan, extension protocol

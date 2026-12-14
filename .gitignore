@@ -10,3 +10,11 @@ android/app-release-signed.apk.idsig
 android/app-release-mapping.txt
 *.swp
 linux/.offlinepass-device
+
+# fdroidrepo: machine-local fdroidserver state (index signing runs on
+# the YubiKey; repo/ is the generated index, gh-pages/ the deploy clone)
+fdroidrepo/repo/
+fdroidrepo/gh-pages/
+fdroidrepo/tmp/
+fdroidrepo/icon.png
+fdroidrepo/update.log

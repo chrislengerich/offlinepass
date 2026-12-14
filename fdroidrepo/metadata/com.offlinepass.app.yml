@@ -1,0 +1,15 @@
+License: GPL-3.0-only
+AuthorName: chrislengerich
+SourceCode: https://github.com/chrislengerich/offlinepass
+IssueTracker: https://github.com/chrislengerich/offlinepass/issues
+Changelog: https://github.com/chrislengerich/offlinepass/releases
+
+Summary: Offline-first password manager with hardware-backed crypto (YubiKey + screenlock)
+Description: |-
+    A low-dependency password manager in the spirit of Proton Pass: one OpenPGP-encrypted vault file in a git repo, working fully offline — no account needed.
+
+    The vault decrypts via PSO:DEC on a YubiKey's DEC slot (the private key never leaves the Secure Element); the sealed on-device store and the screenlock signing use TEE-held, non-exportable AndroidKeyStore keys behind a biometric gate. Every vault change is a signed transaction — a YubiKey touch or the screenlock explicitly authorizes it, and the commit history carries the signatures.
+
+    Features: autofill, email aliases and password autogeneration, share vaults to friends and other devices offline, single-entry pastes to a desktop via the companion Chrome extension (encrypted QR, gated by a security-key touch), backup to any git remote or USB cold storage, Proton Pass / Google Passwords import-export. The vault file stays GPG-compatible — decryptable with plain gpg and linux tools.
+
+    The crypto library (Bouncy Castle) builds from source at a pinned SHA — a low-dependency supply chain.
