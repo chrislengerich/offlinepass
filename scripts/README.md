@@ -5,38 +5,79 @@ root unless noted.
 
 ## The release pipeline (`release.sh`)
 
-Build → stage → sign → verify → publish. The only human steps are the
-YubiKey touches and running the GPG step in a terminal with a working
-pinentry.
+Build → stage → sign → verify → publish → F-Droid repo. The only human
+steps are the YubiKey touches and running the GPG step in a terminal
+with a working pinentry.
+
+Versioning is git-derived (android/app/build.gradle.kts): versionName =
+the nearest `v*` tag (`git describe`), versionCode = the rev-list
+count. `build` bumps the gradle fallback constants (the static values
+no-git builds use) to name the release, commits them, and tags
+`v<version>` — tagging is the only release step, and a forgotten
+versionCode bump is structurally impossible. The version argument is
+REQUIRED for every step.
 
 ```bash
 # 1. Build + stage dist/vX.Y.Z/ (all three variants; runs the
-#    baseline-profile verification below)
-scripts/release.sh build 0.10.5
+#    baseline-profile verification below). Bumps the gradle fallback
+#    constants + tags vX.Y.Z as the release commit.
+scripts/release.sh build 0.11.1
 
 # 2. Sign the release APK with the YubiKey (PKCS11; expect the touch).
 #    NOTE: android/sign.sh runs from android/ and reads android/opensc.cfg
 #    (the PKCS11 driver config: OpenSC + the slot).
 cd android && ./sign.sh && cd ..
 
-# 3. GPG-detach-sign every staged artifact — run in YOUR terminal
+# 3. Restage (the build refuses a stale signed APK: its git-derived
+#    versionName must read exactly the requested version), then GPG-
+#    detach-sign every staged artifact — run in YOUR terminal
 #    (pinentry needs a TTY; a non-interactive shell fails with
 #    "Inappropriate ioctl for device")
-scripts/release.sh sign 0.10.5
+scripts/release.sh build 0.11.1
+scripts/release.sh sign 0.11.1
 
 # 4. Verify (gpg + checksums) at any time
-scripts/release.sh verify 0.10.5
+scripts/release.sh verify 0.11.1
 
 # 5. Publish: the commit-check, the tag, the push, the GH release.
 #    Requires a clean tree + gh authed with repo write; resumable
 #    (completed steps skipped; OFFLINEPASS_RETAG=1 moves a stale tag).
-scripts/release.sh publish 0.10.5
+scripts/release.sh publish 0.11.1
+
+# 6. The personal F-Droid repo (GitHub Pages, gh-pages branch at
+#    fdroid/repo): stages EVERY dist/v*/offlinepass-*-release.apk +
+#    .asc into fdroidrepo/repo, `fdroid update` signs the index with
+#    the SAME YubiKey (PKCS11; the OpenPGP PIN is prompted — never
+#    stored), and two invariants gate the deploy: the staged APK's
+#    versionCode == the release commit's gitCount, and the index
+#    signing cert == the APK signer cert (installs stay upgradeable
+#    from the GitHub releases). Prints the repo URL + the fingerprint
+#    clients pin on first add. Resumable. Tests: test-release.sh.
+scripts/release.sh repo 0.11.1
 ```
 
-Artifacts attach to the GitHub release only — `dist/` is gitignored.
+Artifacts attach to the GitHub release only — `dist/` is gitignored
+(the F-Droid repo carries the same bytes; the debug and profileable
+builds never enter it).
 Env knobs: `OFFLINEPASS_VERSION`, `OFFLINEPASS_GPG_KEY` (a non-default
 signing key), `OFFLINEPASS_RENOTES=1` (regenerate the stage's release
-notes).
+notes), `FDROID_CARD_PIN` (pre-set the index-signing PIN;
+`repo` prompts when unset).
+
+## The release toolchain tests (`test-release.sh`)
+
+Tests for `release.sh` itself: versioning (`ensure_gradle_version`), the
+fdroid repo pipeline, sign/verify/publish. Sandboxed — throwaway clones
+against a local bare origin, software keystore, no network; the real
+repo is only ever read.
+
+```bash
+scripts/test-release.sh           # fast: versioning + fixtures (~1 min)
+scripts/test-release.sh --repo    # + the fdroid repo suite (fdroid update in the sandbox)
+scripts/test-release.sh --card    # + live YubiKey: real index signing (PIN + touch)
+scripts/test-release.sh --full    # + a real gradle build; asserts the APK's
+                                  #   versionCode == the release commit's gitCount
+```
 
 ## The APK signing (`../android/sign.sh`)
 
@@ -113,7 +154,9 @@ generation with BC, verifies through the script — no hardware).
 
 ## Reference
 
-- `../docs/release.md` — the release doc
+- **`docs/release.md`** — the release doc
+- **`docs/fdroid-runbook.md`** — the F-Droid repo runbook (the `repo` step,
+  the invariants, the first-deployment walkthrough)
 - `../android/README.md` — the app's build/test/storage map + the
   security-key initialization guide (Linux gpg + Android OpenKeyChain)
 - `../docs/testing-plan.md` — the test layers and the hardware-in-the-loop plan

@@ -156,19 +156,27 @@ The whole flow is scripted; the only human steps are the YubiKey touches
 and running the GPG step in a terminal with a working pinentry.
 
 ```bash
-# 1. Build + stage dist/vX.Y.Z/ (runs the baseline-profile verification)
-scripts/release.sh build 0.10.5
+# 1. Build + stage dist/vX.Y.Z/ (runs the baseline-profile verification).
+#    Bumps the gradle fallback version constants + tags vX.Y.Z — versioning
+#    is git-derived (versionName = git describe, versionCode = rev count).
+scripts/release.sh build 0.11.1
 
 # 2. Sign the release APK with the YubiKey (PKCS11; expect the touch)
 cd android && ./sign.sh && cd ..
 
-# 3. GPG-detach-sign every staged artifact (touch; run in YOUR terminal —
-#    pinentry needs a TTY)
-scripts/release.sh sign 0.10.5
+# 3. Restage (a stale signed APK is refused — its versionName must read
+#    exactly the requested version), then GPG-detach-sign every staged
+#    artifact (touch; run in YOUR terminal — pinentry needs a TTY)
+scripts/release.sh build 0.11.1
+scripts/release.sh sign 0.11.1
 
 # 4. Verify signatures + checksums, then tag/push/GitHub-release
-scripts/release.sh verify 0.10.5
-scripts/release.sh publish 0.10.5
+scripts/release.sh verify 0.11.1
+scripts/release.sh publish 0.11.1
+
+# 5. The personal F-Droid repo on GitHub Pages (same signed APKs; the
+#    index is signed by the same YubiKey — PIN prompted)
+scripts/release.sh repo 0.11.1
 ```
 
 `publish` requires a clean tree and `gh` authed with repo write; it is

@@ -11,8 +11,30 @@ android {
         applicationId = "com.offlinepass.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.11.0"
+        // Release machinery (scripts/release.sh): v* tags name the build,
+        // the rev-list count codes it. Derive BOTH from git so tagging is
+        // the only release step: versionName = the nearest v* tag
+        // ("0.11.0" at the v0.11.0 tag, "0.11.0-N-g<sha>" between tags),
+        // versionCode = rev-list count (monotonic — never regresses
+        // across merges/branch shuffles; the static era ended at code 13,
+        // so the jump upward is clean). Static fallback = the last
+        // released constants, for tarball/no-git builds — release.sh
+        // bumps them as the final release commit, so every tag carries
+        // constants that describe itself.
+        fun gitOut(vararg args: String): String {
+            val p = ProcessBuilder("git", *args).directory(projectDir).start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            p.waitFor()
+            return out
+        }
+        var gitCount = 763
+        var gitName = "0.11.0"
+        try {
+            gitCount = gitOut("rev-list", "--count", "HEAD").toInt()
+            gitName = gitOut("describe", "--tags", "--match", "v*", "--always").removePrefix("v")
+        } catch (e: Exception) { /* no git → fallback */ }
+        versionCode = gitCount
+        versionName = gitName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
