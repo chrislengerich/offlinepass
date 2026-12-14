@@ -154,7 +154,9 @@ generation with BC, verifies through the script — no hardware).
 
 ## Reference
 
-- `../docs/release.md` — the release doc
+- **`docs/release.md`** — the release doc
+- **`docs/fdroid-runbook.md`** — the F-Droid repo runbook (the `repo` step,
+  the invariants, the first-deployment walkthrough)
 - `../android/README.md` — the app's build/test/storage map + the
   security-key initialization guide (Linux gpg + Android OpenKeyChain)
 - `../docs/testing-plan.md` — the test layers and the hardware-in-the-loop plan
