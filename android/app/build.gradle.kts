@@ -27,8 +27,8 @@ android {
             p.waitFor()
             return out
         }
-        var gitCount = 763
-        var gitName = "0.11.0"
+        var gitCount = 769
+        var gitName = "0.11.1"
         try {
             gitCount = gitOut("rev-list", "--count", "HEAD").toInt()
             gitName = gitOut("describe", "--tags", "--match", "v*", "--always").removePrefix("v")
